@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="darkreader-lock">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>PaperRadar · 论文发现</title>
+  <link rel="icon" href="/static/logo.svg">
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/theme.css">
+  <script src="/static/theme.js"></script>
+  <script defer src="/static/setup-help.js"></script>
+  <script defer src="/static/app.js"></script>
+</head>
+<body{% if welcome %} data-welcome="1"{% endif %}>
+  <div id="shade" hidden></div>
+  <aside id="sidebar">
+    <a class="brand" href="/"><img src="/static/logo.svg" alt="">PaperRadar</a>
+    <nav id="navigation" aria-label="导航"></nav>
+    <div class="sidefoot">
+      <button data-action="translationSettings" data-icon="Languages">翻译与术语</button>
+      <button data-action="settings" data-icon="Settings">同步设置</button>
+      <button data-action="preferences" data-icon="Settings2">设置中心</button>
+    </div>
+  </aside>
+  <main>
+    <header>
+      <button class="icon mobile" aria-label="导航" data-action="menu" data-icon="Menu"></button>
+      <form id="search" role="search">
+        <span data-icon="Search"></span>
+        <input type="search" id="query" placeholder="搜索标题、作者、关键词或 arXiv ID" autocomplete="off" maxlength="300" aria-label="搜索">
+        <kbd>/</kbd>
+        <button type="button" id="scope" data-action="scope"></button>
+      </form>
+      <div class="spacer"></div>
+      <button id="sync-state" data-action="settings"></button>
+      {% include 'theme.html' %}
+      <button class="primary" data-action="sync" id="sync"></button>
+    </header>
+    <div class="content">
+      <div class="pagehead">
+        <h1 id="title"></h1>
+        <span id="count"></span>
+        <div id="extra"></div>
+        <div class="spacer"></div>
+        <div class="tools">
+          <button class="outline" data-action="filter" id="filter" data-icon="SlidersHorizontal">筛选</button>
+          <button class="outline" id="sort" data-action="sort"></button>
+          <div class="switch">
+            <button title="列表视图" aria-label="列表视图" class="icon" data-action="list" data-icon="List"></button>
+            <button title="网格视图" aria-label="网格视图" class="icon" data-action="grid" data-icon="LayoutGrid"></button>
+          </div>
+        </div>
+      </div>
+      <div id="special"></div>
+      <div id="tabs"></div>
+      <div id="filters" hidden></div>
+      <div id="suggest"></div>
+      <section id="results" aria-label="检索结果"></section>
+      <div id="pages"></div>
+    </div>
+  </main>
+  <dialog id="modal"></dialog>
+  <div id="popup" hidden></div>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

@@ -1,0 +1,27 @@
+{% extends "workspace.html" %}
+{% block title %}设置中心{% endblock %}
+{% block scripts %}
+<link rel="stylesheet" href="/static/settings.css">
+<script defer src="/static/settings.js"></script>
+{% endblock %}
+{% block header %}<h1>PaperRadar</h1><a id="leave" href="/">返回文库</a>{% endblock %}
+{% block body %}
+<main class="setup">
+  <aside>
+    <h2 id="title">设置中心</h2>
+    <div id="sections" aria-label="设置分类"></div>
+    <div id="railFoot"></div>
+  </aside>
+  <section id="page" aria-busy="true">
+    <div class="heading">
+      <div id="stage"></div>
+      <h2 id="sectionTitle" tabindex="-1">正在读取设置…</h2>
+      <p class="muted" id="lead"></p>
+    </div>
+    <form id="settingsForm" autocomplete="off">
+      <div id="fields"></div>
+      <footer id="bottom"></footer>
+    </form>
+  </section>
+</main>
+{% endblock %}

@@ -1,0 +1,22 @@
+{
+  "具身智能": {
+    "query": "cat:cs.RO OR ((cat:cs.CV OR cat:cs.AI) AND (ti:embodied OR ti:VLA OR ti:robotics))",
+    "keywords": ["robot", "humanoid", "loco-manipulation", "embodied", "VLA", "visuomotor", "vision-language-action", "grasping", "dexterous", "locomotion", "world model", "diffusion policy", "manipulator"]
+  },
+  "VLM": {
+    "query": "(cat:cs.CV OR cat:cs.CL OR cat:cs.AI) AND (ti:multimodal OR ti:VLM OR ti:vision-language OR ti:MLLM OR ti:visual-reasoning)",
+    "keywords": ["vision language", "visual reasoning", "vision-language", "multimodal", "multi-modal", "visual grounding", "video understanding", "visual question answering", "VLM", "VLMs", "MLLM", "MLLMs"]
+  },
+  "训练优化": {
+    "query": "(cat:cs.LG OR cat:cs.DC OR cat:cs.AR OR cat:cs.PF OR cat:cs.CL) AND (ti:parallelism OR ti:distributed-training OR ti:efficient-training OR ti:low-precision OR ti:training-efficiency OR ti:checkpointing OR ti:pre-training OR ti:post-training OR ti:communication-efficient)",
+    "keywords": ["training efficiency", "pretraining", "pre-training", "post-training", "post training", "distributed training", "efficient training", "parallelism", "fine-tuning", "training throughput", "gradient compression", "low-precision", "checkpointing", "communication-efficient", "FSDP", "FP8", "LoRA", "RLHF", "GRPO"]
+  },
+  "推理优化": {
+    "query": "(cat:cs.LG OR cat:cs.DC OR cat:cs.AR OR cat:cs.PF OR cat:cs.CL OR cat:cs.CV) AND (ti:inference OR ti:serving OR ti:KV-cache OR ti:decoding OR ti:quantization OR ti:token-pruning)",
+    "keywords": ["inference efficiency", "efficient inference", "inference acceleration", "inference-time", "faster inference", "serving", "KV cache", "KV-cache", "speculative decoding", "quantization", "token pruning", "prefill", "decoding", "inference optimization", "inference latency", "inference speed", "vLLM", "SGLang", "FlashAttention"]
+  },
+  "通用 AI": {
+    "query": "(cat:cs.AI OR cat:cs.CL OR cat:cs.LG) AND (ti:agent OR ti:LLM OR ti:reasoning OR ti:foundation OR ti:language-models)",
+    "keywords": ["LLM", "LLMs", "agentic", "foundation model", "language model", "large language", "reasoning", "reinforcement learning", "agent"]
+  }
+}

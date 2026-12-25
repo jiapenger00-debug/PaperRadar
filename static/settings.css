@@ -1,0 +1,74 @@
+body{height:auto;min-height:100dvh}
+header{gap:14px}
+.setup{width:min(1050px,100%);margin:38px auto 64px;display:grid;grid-template-columns:232px minmax(0,1fr);gap:36px;padding:0 24px}
+.setup svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;flex-shrink:0}
+.setup aside{padding:14px 0;position:sticky;top:16px;align-self:start}
+aside h2{font-size:20px;padding-left:13px;margin:0 0 20px}
+#sections,#railFoot{display:grid;gap:5px}
+#sections button,#railFoot a{border:0;display:flex;align-items:center;gap:13px;padding:12px 13px;text-align:left;background:transparent;color:var(--muted);border-radius:9px}
+#sections button[aria-current=true],#sections button:hover,#railFoot a:hover{color:var(--blue);background:var(--pale)}
+#sections button[aria-current=true]{font-weight:650}
+#sections i{width:23px;height:23px;border:1px solid var(--line);border-radius:50%;font:600 12px/21px Consolas,monospace;text-align:center;background:var(--surface)}
+#sections button[aria-current=true] i{background:#315ef6;color:white;border-color:#315ef6}
+#railFoot{margin-top:20px;padding:17px 0 0;border-top:1px solid var(--line);font-size:13px}
+#railFoot p{padding:0 12px;color:var(--muted);line-height:1.9}
+#page{background:var(--surface);border:1px solid var(--line);border-radius:16px;overflow:hidden;min-width:0}
+.heading,#fields,#bottom{padding:26px 34px}
+.heading{padding-bottom:0}
+#stage{color:var(--blue);font:600 12px/1.5 Consolas,monospace;letter-spacing:.8px}
+#sectionTitle{margin:5px 0;font-size:24px;line-height:1.48;letter-spacing:-.4px;outline:none}
+#lead{line-height:1.85}
+#fields{display:grid;grid-template-columns:minmax(0,1fr);gap:21px}
+#fields label,#fields strong,#fields summary{font-weight:600}
+#fields label{display:block}
+#fields :is(input:not([type=checkbox]),select,textarea){width:100%;margin-top:7px;font-weight:400;min-width:0}
+#fields textarea{font-family:Consolas,"Microsoft YaHei UI",monospace;resize:vertical}
+#fields input[type=checkbox]{accent-color:#315ef6;vertical-align:middle;margin:0 6px 2px 0;width:15px;height:15px}
+#fields small{display:block;margin-top:6px;overflow-wrap:anywhere;line-height:1.75}
+#fields .check{font-weight:400;cursor:pointer}
+#fields :is(.row,.splitrow),#bottom,.quick{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.splitrow{justify-content:space-between}
+#fields .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+#fields .inline{display:flex;gap:9px;align-items:end}
+#fields .inline label{flex:1;min-width:0}
+#fields .inline button{min-height:37px}
+#fields .group{display:grid;gap:12px}
+#fields .hint{background:var(--pale);padding:14px 16px;border-radius:9px;line-height:1.8;font-size:13px;overflow-wrap:anywhere}
+#fields details{border-top:1px solid var(--line);padding-top:17px;min-width:0}
+#fields details[open]>summary{margin-bottom:14px}
+#fields .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#fields .chips label{cursor:pointer;border:1px solid var(--line);color:var(--muted);padding:6px 11px;border-radius:7px;font-weight:400;font-size:13px}
+#fields .chips label:has(:checked){color:var(--blue);background:var(--pale);border-color:var(--blue)}
+#fields .chips input{position:absolute;opacity:0;width:1px;height:1px}
+#fields label:focus-within:has(input[type=checkbox]){outline:2px solid var(--blue)}
+#orgs{max-height:190px;overflow:auto;padding:5px}
+#fields output{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+#fields output[data-ok=true]{color:var(--blue)}
+#fields output[data-ok=false]{color:#cd563d}
+#fields .summaryRow{display:grid;grid-template-columns:22px 1fr auto;align-items:center;gap:10px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.summaryRow svg{color:var(--blue)}
+.summaryRow small{max-width:320px;text-align:right}
+#fields button:not(.primary):hover{background:var(--pale)}
+#fields .row a,#fields summary{font-size:13px}
+#fields ol{display:grid;gap:10px;padding-left:22px;line-height:1.8}
+#bottom{border-top:1px solid var(--line)}
+#bottom:empty{display:none}
+#bottom .primary{margin-left:auto}
+#bottom button{padding:8px 16px}
+.setup [hidden]{display:none!important}
+@media(max-width:780px){
+ .setup{display:block;margin:0 auto 24px;padding:0 12px}
+ .setup aside{position:static;padding:12px 0}
+ #sections,#railFoot{display:flex;overflow-x:auto;gap:5px}
+ #sections button,#railFoot a{font-size:13px;padding:7px;gap:6px}
+ #railFoot{margin:4px 0 0;padding:0;border:0}
+ aside h2,#railFoot p{display:none}
+ .heading,#fields,#bottom{padding:18px}
+ .heading{padding-bottom:0}
+ #sectionTitle{font-size:21px}
+ #fields .two{grid-template-columns:1fr}
+ #bottom{gap:6px}
+ #bottom button{padding:8px 10px}
+ #fields .summaryRow{grid-template-columns:20px 1fr}
+ .summaryRow small{grid-column:2;text-align:left}
+}

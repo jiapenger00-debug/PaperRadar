@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="darkreader-lock">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{ paper.title }} · PaperRadar</title>
+  <link rel="icon" href="/static/logo.svg">
+  <link rel="stylesheet" href="/static/vendor/pdfjs/web/pdf_viewer.css">
+  <link rel="stylesheet" href="/static/reader.css">
+  <link rel="stylesheet" href="/static/theme.css">
+  <script src="/static/theme.js"></script>
+  <script defer src="/static/setup-help.js"></script>
+  <script type="module" src="/static/reader.js"></script>
+</head>
+{% macro icon(name) -%}
+<svg class="icon" aria-hidden="true"><use href="/static/icons.svg#{{ name }}"/></svg>
+{%- endmacro %}
+{% set api = '/api/papers/' ~ paper.id %}
+<body data-api="{{ api }}" data-page="{{ paper.last_page or 1 }}">
+  <header class="bar">
+    <div class="group document">
+      <a class="brand" href="/" title="返回 PaperRadar"><img src="/static/logo.svg" alt="PaperRadar"></a>
+      <button id="thumbToggle" title="页面缩略图" aria-label="页面缩略图" aria-pressed="false">{{ icon('PanelLeft') }}</button>
+      <h1 title="{{ paper.title }}">{{ paper.title }}</h1>
+    </div>
+    <div class="group controls">
+      <button id="previous" title="上一页" aria-label="上一页">{{ icon('ChevronLeft') }}</button>
+      <input id="pageNumber" aria-label="当前页码" inputmode="numeric" value="1" autocomplete="off">
+      <span id="total">/ –</span>
+      <button id="next" title="下一页" aria-label="下一页">{{ icon('ChevronRight') }}</button>
+      <i></i>
+      <button id="smaller" title="缩小" aria-label="缩小">−</button>
+      <select id="zoom" aria-label="缩放比例">
+        <option value="current" hidden>100%</option>
+        <option value="page-width">适合宽度</option>
+        <option value="page-fit">适合页面</option>
+        {% for n in (50, 75, 100, 125, 150, 200, 300) %}
+        <option value="{{ n / 100 }}">{{ n }}%</option>
+        {% endfor %}
+      </select>
+      <button id="larger" title="放大" aria-label="放大">{{ icon('Plus') }}</button>
+      <button id="rotate" title="顺时针旋转" aria-label="顺时针旋转">{{ icon('RotateCw') }}</button>
+    </div>
+    <div class="group tools">
+      <button id="findToggle" title="查找原文 (Ctrl+F)" aria-label="查找原文">{{ icon('Search') }}</button>
+      {% include 'theme.html' %}
+      <a href="{{ api }}/pdf?raw" title="在浏览器中打开原始 PDF" target="_blank" rel="noopener" aria-label="打开原始 PDF">{{ icon('ExternalLink') }}</a>
+      <a href="{{ api }}/pdf?save" title="另存为 PDF" aria-label="另存为 PDF" download>{{ icon('Download') }}</a>
+      <button id="notesToggle" title="查看高亮和批注" aria-label="查看高亮和批注" aria-pressed="false">{{ icon('NotebookPen') }}</button>
+      <button id="translateToggle" aria-pressed="true" aria-label="划词翻译">{{ icon('Languages') }}<span>划词翻译</span></button>
+    </div>
+  </header>
+  <form id="findBar" class="group" hidden>
+    <input id="query" type="search" placeholder="在文档中查找" aria-label="查找内容" autocomplete="off">
+    <output id="matchCount"></output>
+    <button type="button" id="findPrev" title="上一个" aria-label="上一个">{{ icon('ChevronLeft') }}</button>
+    <button title="下一个" aria-label="下一个">{{ icon('ChevronRight') }}</button>
+    <button type="button" id="findClose" title="关闭查找" aria-label="关闭查找">{{ icon('X') }}</button>
+  </form>
+  <main>
+    <nav id="thumbs" aria-label="页面缩略图" hidden></nav>
+    <section class="paper" aria-label="PDF 原文">
+      <div id="viewport" tabindex="0" lang="en"><div class="pdfViewer" id="viewer"></div></div>
+      <p id="loading">正在载入 PDF…</p>
+    </section>
+    <aside id="translator" aria-label="中文翻译与笔记">
+      <div class="panel-head group">
+        <button id="translateTab" aria-pressed="true">翻译</button>
+        <button id="notesTab" aria-pressed="false">笔记 <span id="noteCount">{{ paper.highlights or 0 }}</span></button>
+        <select id="mode" aria-label="翻译触发方式">
+          <option value="select">划选即译</option>
+          <option value="copy">复制时译</option>
+          <option value="manual">手动翻译</option>
+        </select>
+        <a id="export" href="{{ api }}/highlights.md" download hidden>{{ icon('FileDown') }}导出 Markdown</a>
+        <button id="close" title="收起侧栏" aria-label="收起侧栏">{{ icon('X') }}</button>
+      </div>
+      <div id="content">
+        <div id="empty">
+          {{ icon('ScanSearch') }}
+          <h3 id="guide">选中 PDF 原文，即可翻译</h3>
+          <p id="hint">按 Ctrl+C 也可以复制原文并立即翻译。</p>
+        </div>
+        <section id="selection" hidden>
+          <div class="group label">
+            <h3 id="sourceTitle">原文</h3>
+            <button data-copy="source" title="复制原文" aria-label="复制原文">{{ icon('Copy') }}</button>
+          </div>
+          <p id="source" lang="en"></p>
+          <button id="expand" aria-expanded="false" hidden>展开原文</button>
+          <button id="saveHighlight" hidden>{{ icon('PenLine') }}<span>高亮并保存</span></button>
+          <div class="group label zh">
+            <h3>译文</h3>
+            <button data-copy="result" title="复制译文" aria-label="复制译文" hidden>{{ icon('Copy') }}</button>
+          </div>
+          <div aria-live="polite">
+            <div id="status" hidden>{{ icon('LoaderCircle') }}<span></span></div>
+            <p id="result"></p>
+          </div>
+          <button id="translate" hidden>翻译选中内容</button>
+          <p id="model" hidden></p>
+          <details id="terms" hidden><summary></summary><dl></dl></details>
+        </section>
+      </div>
+      <section id="notes" aria-label="高亮和批注" hidden>
+        <div class="noteActions"><button id="clip" aria-pressed="false">{{ icon('ScanSearch') }}框选截图到笔记</button>
+          <a href="/write/{{ paper.id }}" target="_blank" rel="noopener">Markdown 编辑器 ↗</a></div>
+        <details id="paperNote">
+          <summary>整篇笔记<span id="paperNoteState"></span></summary>
+          <textarea id="paperText" rows="5" maxlength="100000" aria-label="整篇笔记" placeholder="记录结论、实验或待验证的问题…">{{ paper.note }}</textarea>
+          <div class="noteActions">
+            <button id="savePaperNote">{{ icon('Check') }}保存笔记</button><span>Ctrl + Enter</span>
+          </div>
+        </details>
+        <input type="search" id="findNote" aria-label="搜索本篇高亮" placeholder="搜索原文、译文或批注" hidden>
+        <p id="noteMiss" hidden>没有匹配的高亮</p>
+        <div id="noteList"></div>
+        <p id="noNotes">在 PDF 上选中一段文字，点击“高亮并保存”，即可在这里添加批注。</p>
+      </section>
+    </aside>
+  </main>
+  <div id="notice" role="status" hidden></div>
+  <template id="noteCard">
+    <article>
+      <button class="jump" title="在原文中定位">{{ icon('BookOpen') }}<span></span>{{ icon('ArrowUpRight') }}</button>
+      <p class="original" lang="en"></p>
+      <button class="more" aria-expanded="false" hidden>展开原文</button>
+      <p class="translated"></p>
+      <p class="comment"></p>
+      <div class="noteActions">
+        <button class="edit">{{ icon('PenLine') }}<span>添加批注</span></button>
+        <button class="copyPassage" title="复制原文、译文与批注" aria-label="复制原文、译文与批注">{{ icon('Copy') }}复制</button>
+        <button class="delete" title="删除高亮和笔记" aria-label="删除高亮和笔记">{{ icon('Trash2') }}</button>
+      </div>
+      <form hidden>
+        <textarea aria-label="个人批注" placeholder="写下你的思考…" rows="3" maxlength="6000"></textarea>
+        <div class="noteActions"><button type="submit">保存批注</button><button type="button">取消</button></div>
+      </form>
+    </article>
+  </template>
+</body>
+</html>

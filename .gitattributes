@@ -1,0 +1,3 @@
+# Keep third-party assets and licenses byte-for-byte as distributed.
+static/vendor/pdfjs/** -text -whitespace linguist-vendored
+static/vendor/editor/** -text -whitespace linguist-vendored

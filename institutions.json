@@ -1,0 +1,22 @@
+[
+  {"name":"Physical Intelligence","home":"https://www.pi.website/","topic":"具身智能","github":"Physical-Intelligence","research":"https://www.pi.website/blog"},
+  {"name":"Figure AI","home":"https://www.figure.ai/news","topic":"具身智能","selector":"a.article-list-item"},
+  {"name":"NVIDIA Research","home":"https://research.nvidia.com/publications","selector":"a[href^='/publication/']","models":"nvidia"},
+  {"name":"Boston Dynamics","home":"https://bostondynamics.com/blog/","topic":"具身智能","selector":"article p a[href*='/blog/']"},
+  {"name":"Toyota Research Institute","home":"https://www.tri.global/","topic":"具身智能","github":"ToyotaResearchInstitute"},
+  {"name":"智元 AgiBot","home":"https://github.com/AgibotTech","topic":"具身智能","github":"AgibotTech"},
+  {"name":"宇树 Unitree","home":"https://github.com/unitreerobotics","topic":"具身智能","github":"unitreerobotics"},
+  {"name":"Google DeepMind","home":"https://deepmind.google/research/","rss":"https://deepmind.google/blog/rss.xml","github":"google-deepmind"},
+  {"name":"OpenAI","home":"https://openai.com/research/","rss":"https://openai.com/news/rss.xml","github":"openai"},
+  {"name":"Anthropic","home":"https://www.anthropic.com/research","selector":"a[href^='/research/']:not([href*='/team/'])"},
+  {"name":"Meta AI","home":"https://ai.meta.com/research/","github":"facebookresearch","models":"meta-llama"},
+  {"name":"阿里 Qwen","home":"https://qwen.ai/blog","models":"Qwen","github":"QwenLM"},
+  {"name":"DeepSeek","home":"https://github.com/deepseek-ai","github":"deepseek-ai","models":"deepseek-ai"},
+  {"name":"字节 Seed","home":"https://seed.bytedance.com/","github":"ByteDance-Seed"},
+  {"name":"Microsoft Research","home":"https://www.microsoft.com/en-us/research/publications/","selector":"a[data-bi-type=publication]"},
+  {"name":"Berkeley BAIR","home":"https://bair.berkeley.edu/blog/","rss":"https://bair.berkeley.edu/blog/feed.xml"},
+  {"name":"Stanford CRFM","home":"https://crfm.stanford.edu/","github":"stanford-crfm"},
+  {"name":"InternRobotics","home":"https://github.com/InternRobotics","topic":"具身智能","github":"InternRobotics"},
+  {"name":"vLLM","home":"https://github.com/vllm-project/vllm","topic":"推理优化","releases":"vllm-project/vllm"},
+  {"name":"SGLang","home":"https://github.com/sgl-project/sglang","topic":"推理优化","releases":"sgl-project/sglang"}
+]

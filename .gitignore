@@ -1,0 +1,17 @@
+.venv/
+.upstream/
+__pycache__/
+*.py[cod]
+data/
+.env
+.env.*
+!.env.example
+*.sqlite3*
+*.db
+*.pdf
+*.zip
+*.exe
+.pytest_cache/
+*.log
+.DS_Store
+/build/

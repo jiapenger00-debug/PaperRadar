@@ -1,0 +1,252 @@
+"""Daily ingestion, independent source diagnostics and local Markdown digests."""
+import json
+import logging
+import re
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta, timezone
+
+from requests import RequestException
+
+from aslite import db
+import classics
+from discovery import TOPICS, recent, daily_papers, announcement_topics
+from institutions import INSTITUTIONS, CHANNELS, affiliations, collect, reference_papers
+
+lock = threading.Lock()
+progress = {'running': False, 'done': 0, 'total': 0, 'fallback': ''}
+active = {}
+
+
+def status():
+    with lock:
+        return dict(progress, active=list(active), elapsed=int(time.monotonic() - progress['started'])
+                    if progress['running'] else progress.get('elapsed', 0))
+
+
+def sources():
+    with db.database() as conn:
+        return {r['name']: dict(r) for r in conn.execute('SELECT * FROM sources ORDER BY name')}
+
+
+def record(name, count, error=''):
+    with db.database() as conn:
+        conn.execute("""INSERT INTO sources(name,checked,error,count) VALUES (?,?,?,?)
+                        ON CONFLICT(name) DO UPDATE SET checked=excluded.checked,
+                        error=excluded.error,count=excluded.count""",
+                     (name, datetime.now().isoformat(timespec='seconds'), error, count))
+
+
+def get_topic(topic, backfill):
+    if not backfill:
+        yield from recent(topic)
+        return
+    now = datetime.now(timezone.utc)
+    for offset in range(0, 30, 5):
+        end = now - timedelta(days=offset)
+        start = end - timedelta(days=5)
+        window = f'{start:%Y%m%d%H%M} TO {end:%Y%m%d%H%M}'
+        yield from recent(topic, days=window)
+
+
+def enrich():
+    cursor = int(db.setting('affiliation_cursor', '0'))
+    with db.database() as conn:
+        rows = conn.execute(
+            "SELECT id,meta FROM papers WHERE json_extract(meta,'$.arxiv') IS NOT NULL "
+            "ORDER BY id >= ?, id DESC LIMIT 200",
+            (cursor,)).fetchall()
+    for start in range(0, len(rows), 40):
+        batch = rows[start:start + 40]
+        yield from affiliations([json.loads(r['meta']) for r in batch])
+        db.set_value('affiliation_cursor', str(batch[-1]['id']))
+
+
+def run_job(job):
+    name, reader = job
+    with lock:
+        active[name] = True
+    stored = set()
+    try:
+        # Keep successful pages even if a later page times out.
+        batch = []
+        try:
+            for entry in reader():
+                batch.append(entry)
+                if len(batch) == 100:
+                    ready, batch = batch, []
+                    stored.update(db.store(ready))
+        finally:
+            if batch:
+                stored.update(db.store(batch))
+        record(name, len(stored))
+    except Exception as exc:
+        logging.warning('%s: %s', name, exc)
+        error = str(exc)[:250]
+        if isinstance(exc, RequestException) and exc.response is not None:
+            if exc.response.status_code == 429 or exc.response.headers.get('X-RateLimit-Remaining') == '0':
+                error = f'来源限流（HTTP {exc.response.status_code}），稍后再试'
+        record(name, len(stored), error)
+    finally:
+        with lock:
+            active.pop(name, None)
+            progress['done'] += 1
+
+
+def sync_topics(backfill):
+    # A failed API endpoint affects all five queries. Only load the bulletin once.
+    bulletin = None
+    failure = ''
+
+    def read(topic):
+        nonlocal bulletin, failure
+        if failure:
+            raise ValueError(failure)
+        if bulletin is None:
+            try:
+                yield from get_topic(topic, backfill)
+                return
+            except RequestException as exc:
+                code = exc.response.status_code if exc.response is not None else None
+                if code and code < 500 and code != 429:
+                    raise
+                reason = f'HTTP {code}' if code else '连接超时或网络异常'
+                if backfill:
+                    failure = f'arXiv 接口{reason}，历史回补暂停，请稍后重试'
+                    raise ValueError(failure) from exc
+                progress['fallback'] = f'arXiv 接口{reason}，已切换到最新公告'
+                failure = 'arXiv 接口及最新公告均不可用，请稍后重试'
+                bulletin = announcement_topics()
+                failure = ''
+        yield from bulletin[topic]
+
+    for topic in TOPICS:
+        run_job(('arXiv · ' + topic, lambda: read(topic)))
+
+
+def rank(p):
+    # Surface recent first-party reports even when they have no arXiv listing.
+    week = (date.today() - timedelta(days=6)).isoformat()
+    recent_report = p['kind'] == '技术报告' and p['date'] >= week
+    return (recent_report, p['date'], int(p['kind'] == '论文'), int(p['kind'] == '研究动态'),
+            int('具身智能' in p['topics']), min(len(p['topics']), 2),
+            int(bool(p['orgs'])), p.get('arxiv', ''))
+
+
+def digest(days):
+    start = (date.today() - timedelta(days=days - 1)).isoformat()
+    entries = [p for p in db.papers() if p['changed'][:10] >= start
+               and (not p.get('classics') or p['date'] >= start)]
+    entries.sort(key=rank, reverse=True)
+    groups = {'机构动态': [p for p in entries if p['kind'] != '论文'
+                        and (p['kind'] != '代码' or p['summary'])]}
+    for topic in TOPICS:
+        groups[topic] = [p for p in entries if p['kind'] == '论文' and topic in p['topics']]
+    seen = set()
+    result = []
+    for group, candidates in groups.items():
+        limit = (5 if group == '机构动态' else 2) * (3 if days == 7 else 1)
+        seen_orgs = set()
+        for p in candidates:
+            if p['id'] in seen:
+                continue
+            if group == '机构动态' and p['orgs']:
+                org = p['orgs'][0]
+                if org in seen_orgs:
+                    continue
+                seen_orgs.add(org)
+            seen.add(p['id'])
+            result.append(dict(p, group=group))
+            limit -= 1
+            if not limit:
+                break
+    return result
+
+
+def write_reports():
+    for days, label in [(1, '日报'), (7, '周报')]:
+        day = date.today().isoformat()
+        path = db.REPORTS / f'{day}-{label}.md'
+        with db.open_atomic(path, 'w', encoding='utf-8') as out:
+            print(f'# PaperRadar {label} · {day}', file=out)
+            group = None
+            for p in digest(days):
+                if p['group'] != group:
+                    group = p['group']
+                    print(f'\n## {group}', file=out)
+                title = re.sub(r'[\[\]<>]', '', p['title'])
+                print(f"\n### {title}\n\n{p['kind']} · {', '.join(p['orgs']) or p['authors']} · "
+                      f"{p['date'] or '发布日期未知'}\n", file=out)
+                sentences = re.split(r'(?<=[.!?]) +', p['summary'])
+                result = next((s for s in reversed(sentences[1:]) if re.search(
+                    r'\d+(?:\.\d+)?\s*(?:%|×|x\b|ms\b|fps\b|tokens/s|GB\b)', s, re.I)), '')
+                for s in dict.fromkeys([sentences[0], result]):
+                    if s:
+                        print(s[:600].replace('<', '&lt;') + '\n', file=out)
+                print('\n' + ' · '.join(f'[{v}](<{k}>)' for k, v in p['links'].items()), file=out)
+
+
+def sync(backfill=False, classics_only=False):
+    try:
+        statuses = sources()
+        jobs = [('GitHub · ' + label, lambda repo=repo: classics.read(repo))
+                for repo, (label, _) in classics.CATALOGS.items()]
+        complete = ('arXiv · 经典论文', classics.metadata)
+        if classics_only:
+            progress.update(total=len(jobs) + 1, done=0)
+            with ThreadPoolExecutor(3) as pool:
+                list(pool.map(run_job, jobs))
+            run_job(complete)
+            return
+        jobs.append(('Hugging Face Daily', daily_papers))
+        enabled = []
+        for org in INSTITUTIONS:
+            if not statuses.get(org['name'], {}).get('enabled', 1):
+                continue
+            enabled.append(org['name'])
+            for ch, label in CHANNELS.items():
+                if org.get(ch):
+                    jobs.append((org['name'] + ' · ' + label,
+                                 lambda o=org, c=ch: collect(o, c)))
+        progress.update(total=len(jobs) + len(TOPICS) + 3, done=0)
+        with ThreadPoolExecutor(5) as pool:
+            pending = [pool.submit(run_job, job) for job in jobs]
+            sync_topics(backfill)
+            run_job(('arXiv · 机构代表作', lambda: reference_papers(enabled)))
+            for job in pending:
+                job.result()
+        run_job(complete)
+        run_job(('OpenAlex', enrich))
+        write_reports()
+        db.set_value('last_sync', datetime.now().isoformat(timespec='seconds'))
+    except Exception as exc:
+        logging.exception('同步中断')
+        progress['error'] = str(exc)[:200]
+    finally:
+        with lock:
+            progress['elapsed'] = int(time.monotonic() - progress.get('started', time.monotonic()))
+            progress['running'] = False
+
+
+def start(backfill=False, classics_only=False):
+    with lock:
+        if progress['running']:
+            return False
+        progress.update(running=True, done=0, total=0, error='', fallback='', started=time.monotonic(),
+                        classics_only=classics_only)
+    threading.Thread(target=sync, args=(backfill, classics_only), daemon=True).start()
+    return True
+
+
+def scheduler():
+    while True:
+        if db.setting('welcome')=='pending':
+            time.sleep(3)
+            continue
+        last = db.setting('last_sync')
+        now = datetime.now()
+        if db.setting('auto', '1') == '1' and (not last or (
+                now.hour >= 8 and last[:10] != now.date().isoformat())):
+            start()
+        time.sleep(300)

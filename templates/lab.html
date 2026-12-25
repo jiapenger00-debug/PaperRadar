@@ -1,0 +1,25 @@
+{% extends "workspace.html" %}
+{% block title %}论文对比{% endblock %}
+{% block scripts %}<script defer src="/static/lab.js"></script>{% endblock %}
+{% block header %}<h1>论文对比与问答</h1><a href="/">论文发现</a>{% endblock %}
+{% block body %}
+<nav>
+  <form id="find" class="line">
+    <input type="search" id="term" placeholder="搜标题、机构、arXiv ID" aria-label="搜索文库">
+    <button class="primary">添加论文</button>
+  </form>
+  <button id="download" disabled>导出对比表</button>
+  <small id="count"></small>
+</nav>
+<main class="lab">
+  <section id="askBox">
+    <form id="askForm">
+      <input id="question" required maxlength="500" placeholder="向所选论文提问，例如 action chunking 如何影响控制频率？" aria-label="向所选论文提问">
+      <label><input type="checkbox" id="personal">包含笔记与批注</label>
+      <button class="primary">本地检索</button>
+    </form>
+    <div id="answer" aria-live="polite"></div>
+  </section>
+  <div id="comparison"></div>
+</main>
+{% endblock %}

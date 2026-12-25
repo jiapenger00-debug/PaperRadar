@@ -1,0 +1,25 @@
+{% extends "workspace.html" %}
+{% block title %}{{ record.title }}{% endblock %}
+{% block scripts %}<script defer src="/static/write.js"></script><script defer src="/static/cloud.js"></script>{% endblock %}
+{% block header %}
+  <h1 title="{{ record.title }}">{{ record.title }}</h1>
+  {% if record.filename %}<a href="/reader/{{ record.id }}" target="_blank" rel="noopener">阅读 PDF ↗</a>{% endif %}
+  <button id="save" class="primary">保存</button>
+{% endblock %}
+{% block body %}
+<nav>
+  {% for key, icon, label in [('study','Sparkles','AI 精读'),('preset','FileText','模板'),
+    ('extract','PenLine','插入高亮'),('image','CirclePlus','插入图片'),('history','Clock3','历史版本'),
+    ('layout','PanelLeft','专注写作'),('export','FileDown','导出 Markdown'),
+    ('bundle','Boxes','打包导出'),('cloud','Send','飞书云文档')] %}
+    <button id="{{ key }}"><svg aria-hidden="true"><use href="/static/icons.svg#{{ icon }}"/></svg><span>{{ label }}</span></button>
+  {% endfor %}
+  <input type="file" hidden id="picker" accept="image/png,image/jpeg,image/webp">
+</nav>
+<main class="split" data-id="{{ record.id }}" data-source="{{ record.links|first }}">
+  <section><div class="line caption"><span>Markdown</span><output id="status" aria-live="polite"></output></div>
+    <textarea id="editor" maxlength="100000" aria-label="笔记正文" spellcheck="false" placeholder="从模板开始，或在这里写下想法。支持公式、表格和代码块。">{{ record.note }}</textarea>
+  </section>
+  <section><div class="line caption">实时预览</div><article class="md" id="preview"></article></section>
+</main>
+{% endblock %}

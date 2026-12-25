@@ -1,0 +1,5 @@
+-r requirements.txt
+pyinstaller>=6.17,<7
+pystray==0.19.5
+# Used only to identify the isolated smoke test's tray process.
+psutil>=6,<8

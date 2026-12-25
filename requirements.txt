@@ -1,0 +1,11 @@
+Flask>=3.1.2,<4
+requests>=2.32.5,<3
+beautifulsoup4>=4.13,<5
+feedparser>=6.0.12,<7
+playwright>=1.50,<2
+python-dotenv>=1.0,<2
+Pillow>=12.1,<13
+pypdf>=6.8,<8
+pypdfium2>=5.0,<6
+httpx>=0.28,<1
+pywin32>=311 ; sys_platform == "win32"

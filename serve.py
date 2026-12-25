@@ -1,0 +1,467 @@
+"""PaperRadar — a single-user localhost library, based on arxiv-sanity-lite."""
+import argparse
+from datetime import date, datetime, timedelta
+import json
+import socket
+import sqlite3
+import threading
+import webbrowser
+
+from flask import Flask, abort, jsonify, render_template, request, send_file
+from requests import RequestException
+from werkzeug.exceptions import HTTPException
+
+from aslite import db
+from aslite.net import fetch
+from discovery import TOPICS, online_search, preview, search_rank, search_text
+from institutions import INSTITUTIONS, CHANNELS, focused_orgs, paper_affiliations, publication_source
+from classics import CATALOGS
+import sync
+import similarity
+import picks
+import daily
+from preferences import preferences
+from study import study
+from cloud import cloud
+import translation
+from reading import notebook, reading
+
+app = Flask(__name__, root_path=str(db.RESOURCES))
+app.register_blueprint(reading)
+app.register_blueprint(study)
+app.register_blueprint(cloud)
+app.register_blueprint(daily.daily)
+app.register_blueprint(preferences)
+app.config.update(MAX_CONTENT_LENGTH=128 * 1024, TRUSTED_HOSTS=['localhost', '127.0.0.1'])
+db.init()
+download_locks = [threading.Lock() for _ in range(32)]
+
+
+@app.before_request
+def local_only():
+    if request.method != 'GET' and request.method != 'HEAD':
+        if not request.is_json or request.headers.get('X-Radar') != '1':
+            abort(403, '请从本地应用操作')
+
+
+@app.errorhandler(HTTPException)
+def api_error(exc):
+    return jsonify(error=exc.description), exc.code
+
+
+@app.errorhandler(RequestException)
+def network_error(exc):
+    status = exc.response.status_code if exc.response is not None else '连接失败'
+    return jsonify(error=f'访问来源失败（{status}），请检查网络或稍后重试'), 502
+
+
+@app.errorhandler(translation.MissingKey)
+def missing_key(exc):
+    return jsonify(error=str(exc),setup='ai'),400
+
+
+@app.errorhandler(ValueError)
+def bad_value(exc):
+    return jsonify(error=str(exc)), 400
+
+
+@app.get('/')
+def index():
+    return render_template('index.html',welcome=db.setting('welcome')=='pending')
+
+
+@app.get('/settings')
+def setup_center():
+    return render_template('settings.html')
+
+
+def get_paper(pid):
+    p = db.paper(pid)
+    if not p:
+        abort(404, '找不到这条记录')
+    return p
+
+
+@app.get('/write/<int:pid>')
+def write_note(pid):
+    return render_template('write.html', record=get_paper(pid))
+
+
+@app.route('/api/translation', methods=['GET', 'POST'])
+def translation_settings():
+    if request.method == 'POST':
+        translation.configure(request.json)
+    return jsonify(translation.config())
+
+
+@app.post('/api/translation/test')
+def test_model():
+    translation.check_connection(request.json)
+    return jsonify(ok=True)
+
+
+@app.route('/api/papers/<int:pid>/translation', methods=['GET', 'POST'])
+def paper_translation(pid):
+    data = request.json if request.method == 'POST' else {}
+    if not isinstance(data, dict):
+        abort(400, '请检查翻译请求')
+    passage = data.get('passage', '')
+    if not isinstance(passage, str) or len(passage) > 6000:
+        abort(400, '每次最多翻译 6000 个字符')
+    if passage and not passage.strip():
+        abort(400, '请输入要翻译的段落')
+    result = translation.translate(get_paper(pid), cached_only=request.method != 'POST', passage=passage)
+    return jsonify(result)
+
+
+@app.get('/api/state')
+def state():
+    sources = sync.sources()
+    with db.database() as conn:
+        for row in conn.execute("SELECT id,filename,pdf_dir FROM papers WHERE filename!=''").fetchall():
+            if not db.pdf_path(row).is_file():
+                with download_locks[row['id'] % len(download_locks)]:
+                    if not db.pdf_path(row).is_file():
+                        conn.execute("UPDATE papers SET filename='',downloaded='' WHERE id=? AND filename=?",
+                                     (row['id'], row['filename']))
+                        conn.commit()
+        folders = [dict(r) for r in conn.execute("""
+            SELECT id,name,count(paper) AS count FROM folders
+            LEFT JOIN membership ON folder=id GROUP BY id ORDER BY id
+        """)]
+        counts = dict(conn.execute("""
+            SELECT count(*) AS total, sum(saved) AS saved,sum(read) AS read,
+            count(json_extract(meta,'$.classics')) AS classics,
+            count(json_extract(meta,'$.catalog_only')) AS pending,
+            count(CASE WHEN trim(note)!='' OR id IN (SELECT paper FROM highlights) THEN 1 END) AS notes,
+            sum(filename!='') AS downloads,sum(kind IN ('论文','技术报告')
+                OR json_extract(meta,'$.arxiv') IS NOT NULL) AS discover,
+            sum(saved OR read OR filename!='' OR note!='' OR id IN
+                (SELECT paper FROM membership) OR id IN (SELECT paper FROM highlights)) AS library
+            FROM (SELECT *, json_extract(meta,'$.kind') AS kind FROM papers)
+        """).fetchone())
+    orgs = []
+    for org in INSTITUTIONS:
+        name = org['name']
+        orgs.append(dict(name=name, home=org['home'], enabled=sources.get(name, {}).get('enabled', 1),
+                         channels=[label for ch, label in CHANNELS.items() if org.get(ch)]))
+    return jsonify(folders=folders, topics=list(TOPICS), counts=counts, orgs=orgs,
+                   catalogs={repo: name for repo, (name, _) in CATALOGS.items()},
+                   sources=[s for s in sources.values() if s['checked']],
+                   auto=db.setting('auto', '1') == '1', last=db.setting('last_sync'),
+                   progress=sync.status(), path=str(db.download_folder()))
+
+
+@app.get('/api/status')
+def status():
+    return jsonify(sync.status())
+
+
+@app.post('/api/sync')
+def sync_now():
+    return jsonify(started=sync.start(request.json.get('backfill', False),
+                                      request.json.get('classicsOnly', False)))
+
+
+@app.get('/api/focus-options')
+def focus_options():
+    return jsonify(chosen=sorted(focused_orgs(sync.sources())),
+                   affiliations=list(paper_affiliations().items()))
+
+
+@app.post('/api/settings')
+def settings():
+    if 'focus' in request.json:
+        focus = request.json['focus']
+        known = {org['name'] for org in INSTITUTIONS}.union(paper_affiliations())
+        if not isinstance(focus, list) or any(not isinstance(n, str) or n not in known for n in focus):
+            abort(400, '未知重点机构')
+        db.set_value('focus_orgs', json.dumps(sorted(set(focus))))
+    if 'org' in request.json:
+        name = request.json['org']
+        if name not in {o['name'] for o in INSTITUTIONS}:
+            abort(400, '未知机构')
+        with db.database() as conn:
+            conn.execute("""INSERT INTO sources(name,enabled) VALUES(?,?)
+                            ON CONFLICT(name) DO UPDATE SET enabled=excluded.enabled""",
+                         (name, int(bool(request.json['enabled']))))
+    if 'auto' in request.json:
+        db.set_value('auto', '1' if request.json['auto'] else '0')
+    return jsonify(ok=True)
+
+
+@app.post('/api/search')
+def search():
+    q = request.json.get('q', '').strip()
+    if not 1 <= len(q) <= 300:
+        abort(400, '查询长度应为 1 到 300 个字符')
+    return jsonify(ids=db.store(online_search(q)))
+
+
+def in_library(p):
+    return p['saved'] or p['read'] or p['note'] or p['filename'] or p['folders'] or p['highlights']
+
+
+@app.route('/api/picks', methods=['GET', 'POST'])
+def pick_settings():
+    return jsonify(picks.settings(request.get_json() if request.method == 'POST' else None))
+
+
+@app.get('/api/papers')
+def list_papers():
+    args = request.args
+    view = args.get('view', 'discover')
+    ids = {int(pid): i for i, pid in enumerate(args.get('ids', '').split(',')) if pid}
+    folder = args.get('folder', type=int)
+    focused = focused_orgs(sync.sources()) if view == 'focus' else set()
+    views = {
+        'today': lambda p: p['kind'] in ('论文', '技术报告') or p.get('arxiv') or (
+            p['kind'] in ('研究动态', '模型') and p['orgs']),
+        'discover': lambda p: p['kind'] in ('论文', '技术报告') or p.get('arxiv'),
+        'classics': lambda p: p.get('classics') and (
+            not args.get('catalog') or args['catalog'] in p['classics']),
+        'orgs': lambda p: bool(p['orgs']),
+        'focus': lambda p: (p['kind'] != '代码' or p.get('arxiv')) and focused.intersection(p['orgs']),
+        'notes': lambda p: p['note'] or p['highlights'],
+        'library': in_library,
+        'saved': lambda p: p['saved'],
+        'downloads': lambda p: p['filename'],
+        'read': lambda p: p['read'],
+        'folder': lambda p: folder in p['folders'],
+        'online': lambda p: p['id'] in ids,
+        'reports': lambda p: True,
+    }
+    if view not in views:
+        abort(400, '未知视图')
+    library = sync.digest(7 if args.get('week') == '1' else 1) if view == 'reports' else db.papers()
+    entries = [p for p in library if views[view](p)]
+    orgs = sorted({org for p in entries for org in p['orgs']})
+    start = args.get('start', '')
+    end = args.get('end', '')
+    if view == 'focus':
+        orgs = sorted(focused)
+        if args.get('org') and args['org'] not in focused:
+            entries = []
+        days = args.get('days', 30, type=int)
+        if days not in (0, 7, 30, 90):
+            abort(400, '请选择有效的发布时间范围')
+        if days and not start and not end:
+            start = (date.today() - timedelta(days=days - 1)).isoformat()
+            end = date.today().isoformat()
+    terms = search_text(args.get('q', '')).split()
+    selected = []
+    for p in entries:
+        if args.get('org') and args['org'] not in p['orgs']:
+            continue
+        if args.get('topic') and args['topic'] not in p['topics']:
+            continue
+        if args.get('kind') and args['kind'] != p['kind']:
+            continue
+        if (start and p['date'] < start) or (end and (not p['date'] or p['date'] > end)):
+            continue
+        if args.get('unread') and p['read']:
+            continue
+        if view != 'notes':
+            p['score'] = search_rank(p, terms)
+            if terms and not p['score']:
+                continue
+        selected.append(p)
+    sort = args.get('sort')
+    if view == 'today' or (sort == 'smart' and view not in ('reports', 'notes')):
+        picks.rank(library, selected, focused_orgs(sync.sources()), view == 'today')
+    if view == 'notes':
+        selected = list(notebook(selected, terms, args.get('section', '')))
+    if sort in ('votes', 'stars', 'citations'):
+        selected.sort(key=lambda p: (p.get(sort, -1), p['date']), reverse=True)
+    elif sort == 'latest':
+        selected.sort(key=lambda p: (p['date'], p.get('arxiv', '')), reverse=True)
+    elif sort == 'oldest':
+        selected.sort(key=lambda p: (p['date'] or '9999', p.get('arxiv', '')))
+    elif sort == 'added':
+        selected.sort(key=lambda p: (p['added'], p['id']), reverse=True)
+    elif view == 'notes':
+        selected.sort(key=lambda p: (p['note_edited'] or '', p['id']), reverse=True)
+    elif view == 'online':
+        selected.sort(key=lambda p: ids[p['id']])
+    elif view not in ('reports', 'today') and sort != 'smart':
+        selected.sort(key=lambda p: (p['score'], sync.rank(p)), reverse=True)
+    if sort == 'similar' and view not in ('reports', 'notes'):
+        similarity.rank(library, selected)
+    offset = max(0, args.get('offset', 0, type=int))
+    items = selected[offset:offset + 15]
+    if view in ('focus', 'today'):
+        for paper in items:
+            if view == 'today' and not paper['orgs']:
+                continue
+            paper['publication'] = publication_source(paper)
+            paper['publishers'] = (paper['orgs'][:2] if view == 'today' else
+                                   sorted(focused.intersection(paper['orgs'])))
+    return jsonify(total=len(selected), items=items, orgs=orgs)
+
+
+@app.post('/api/folders')
+def folder_update():
+    data = request.json
+    fid = data.get('id')
+    name = data.get('name', '').strip()
+    if not data.get('remove') and not 1 <= len(name) <= 48:
+        abort(400, '分类名称应为 1 到 48 个字符')
+    try:
+        with db.database() as conn:
+            if data.get('remove'):
+                conn.execute('DELETE FROM folders WHERE id=?', (fid,))
+            elif fid:
+                conn.execute('UPDATE folders SET name=? WHERE id=?', (name, fid))
+            else:
+                fid = conn.execute('INSERT INTO folders(name) VALUES(?)', (name,)).lastrowid
+    except sqlite3.IntegrityError:
+        abort(409, '已有同名分类')
+    return jsonify(id=fid)
+
+
+@app.post('/api/papers/<int:pid>')
+def update_paper(pid):
+    request.max_content_length = 2 * 1024 * 1024
+    get_paper(pid)
+    with db.database() as conn:
+        for field in ('saved', 'read', 'note'):
+            if field in request.json:
+                val = request.json[field]
+                if field != 'note':
+                    val = int(bool(val))
+                elif not isinstance(val, str) or len(val) > 100000:
+                    abort(400, '笔记最多 100000 字')
+                if field == 'note':
+                    # Serialize the version check with updates from other reader tabs.
+                    if not conn.in_transaction:
+                        conn.execute('BEGIN IMMEDIATE')
+                    previous = conn.execute('SELECT note FROM papers WHERE id=?', (pid,)).fetchone()[0]
+                    if request.json.get('previous_note', previous) != previous:
+                        abort(409, '笔记已在其他页面修改，请复制草稿后刷新')
+                    if not val.strip():
+                        val = ''
+                    if val == previous:
+                        continue
+                    db.note_edited(conn, pid)
+                conn.execute(f'UPDATE papers SET {field}=? WHERE id=?', (val, pid))
+        if 'folders' in request.json:
+            conn.execute('DELETE FROM membership WHERE paper=?', (pid,))
+            try:
+                conn.executemany('INSERT INTO membership VALUES(?,?)',
+                                 [(pid, f) for f in set(request.json['folders'])])
+            except sqlite3.IntegrityError:
+                abort(409, '分类已更改，请刷新后重试')
+    return jsonify(ok=True)
+
+
+@app.post('/api/papers/<int:pid>/download')
+def download(pid):
+    return jsonify(filename=ensure_pdf(pid))
+
+
+def ensure_pdf(pid):
+    with download_locks[pid % len(download_locks)]:
+        p = get_paper(pid)
+        if p['filename']:
+            return p['filename']
+        aid = p.get('arxiv')
+        if not aid and not p.get('pdf'):
+            abort(400, '此条目仅有外部链接')
+        filename = aid.replace('/', '_') + '.pdf' if aid else f"report-{pid}.pdf"
+        folder = db.download_folder()
+        if not folder.is_dir():
+            abort(400,'下载目录不可用，请在设置中心重新选择')
+        path = folder / filename
+        if not path.exists():
+            with db.open_atomic(path, 'w+b') as out:
+                if aid:
+                    with fetch('https://arxiv.org/pdf/' + aid, stream=True, timeout=(10, 60)) as response:
+                        for block in response.iter_content(65536):
+                            out.write(block)
+                else:
+                    from pi_research import write_pdf
+                    write_pdf(p['pdf'], out)
+                size = out.tell()
+                out.seek(0)
+                if not out.read(5).startswith(b'%PDF-'):
+                    abort(502, '来源未返回 PDF，请稍后重试')
+                out.seek(max(0, size - 2048))
+                if b'%%EOF' not in out.read():
+                    abort(502, 'PDF 下载不完整，请重试')
+        with db.database() as conn:
+            conn.execute('UPDATE papers SET filename=?,downloaded=?,pdf_dir=? WHERE id=?',
+                         (filename, datetime.now().isoformat(timespec='seconds'),
+                          str(folder) if folder!=db.PDF else '', pid))
+    return filename
+
+
+app.extensions['ensure_pdf'] = ensure_pdf
+
+
+@app.get('/api/papers/<int:pid>/pdf')
+@app.get('/reader/<int:pid>', defaults={'reader': True})
+def pdf(pid, reader=False):
+    p = get_paper(pid)
+    if not p['filename'] or not db.pdf_path(p).is_file():
+        abort(404, '本地文件不存在，请重新下载')
+    # Existing bookmarks also point at /pdf. Keep downloads and raw requests as PDF bytes.
+    navigation = request.headers.get('Sec-Fetch-Dest') == 'document'
+    if reader or (navigation and 'raw' not in request.args and 'save' not in request.args):
+        return render_template('reader.html', paper=p)
+    return send_file(db.pdf_path(p), as_attachment='save' in request.args)
+
+
+@app.post('/api/papers/<int:pid>/remove-file')
+def remove_file(pid):
+    with download_locks[pid % len(download_locks)]:
+        p = get_paper(pid)
+        if p['filename']:
+            with db.database() as conn:
+                conn.execute("UPDATE papers SET filename='', downloaded='' WHERE id=?", (pid,))
+                try:
+                    db.pdf_path(p).unlink(missing_ok=True)
+                except PermissionError:
+                    abort(409, '文件正在使用中，关闭 PDF 后重试')
+    return jsonify(ok=True)
+
+
+@app.get('/api/papers/<int:pid>/preview')
+def thumb(pid):
+    p = get_paper(pid)
+    try:
+        path = preview(p)
+    except RequestException:
+        path = None
+    if not path:
+        return '', 204, {'Cache-Control': 'private,max-age=3600'}
+    with path.open('rb') as image:
+        mime = {b'\x89P': 'image/png', b'\xff\xd8': 'image/jpeg', b'RI': 'image/webp'}[image.read(2)]
+    return send_file(path, mimetype=mime, max_age=86400)
+
+
+@app.get('/api/reports')
+def report():
+    label = '周报' if request.args.get('week') == '1' else '日报'
+    sync.write_reports()
+    return send_file(db.REPORTS / f'{date.today().isoformat()}-{label}.md', as_attachment=True)
+
+
+def start_schedulers():
+    threading.Thread(target=sync.scheduler, daemon=True).start()
+    threading.Thread(target=daily.scheduler, args=(app,), daemon=True).start()
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--port', type=int, default=8765)
+    parser.add_argument('--open', action='store_true')
+    args = parser.parse_args()
+    if args.open:
+        with socket.socket() as probe:
+            if probe.connect_ex(('127.0.0.1', args.port)) == 0:
+                webbrowser.open(f'http://127.0.0.1:{args.port}/')
+                raise SystemExit
+    start_schedulers()
+    if args.open:
+        threading.Timer(1, webbrowser.open, [f'http://127.0.0.1:{args.port}/']).start()
+    app.run(host='127.0.0.1', port=args.port, threaded=True, use_reloader=False, load_dotenv=False)

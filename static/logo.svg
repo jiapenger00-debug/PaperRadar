@@ -1,0 +1,10 @@
+<svg viewBox="0 0 42 42" xmlns="http://www.w3.org/2000/svg">
+  <rect x="1" y="1" width="40" height="40" rx="12" fill="#315EF6"/>
+  <g stroke="#fff" stroke-width="2.3" fill="none" stroke-linecap="round">
+    <path d="M33 20a12 12 0 1 1-11-11"/>
+    <path d="M28 20a7 7 0 1 1-6-6"/>
+    <path d="M21 21 32 10"/>
+  </g>
+  <circle cx="21" cy="21" r="2.6" fill="#fff"/>
+  <circle cx="32" cy="10" r="2.7" fill="#8FF4FF"/>
+</svg>

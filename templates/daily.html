@@ -1,0 +1,70 @@
+{% extends "workspace.html" %}
+{% block title %}每日论文学习{% endblock %}
+{% block scripts %}
+<link rel="stylesheet" href="/static/daily.css">
+<script defer src="/static/daily.js"></script>
+{% endblock %}
+{% block header %}<h1>每日论文学习</h1><a href="/?view=today">今日精选</a><a href="/">返回文库</a>{% endblock %}
+{% block body %}
+{% macro icon(name) -%}
+<svg aria-hidden="true"><use href="/static/icons.svg#{{ name }}"/></svg>
+{%- endmacro %}
+<main class="daily">
+  <div class="intro line">
+    <div><div id="day" class="muted"></div><h2>今天读什么？</h2></div>
+    <div class="badge" id="scheduleState" role="status">正在读取计划…</div>
+  </div>
+  <div class="board">
+    <div class="stack">
+      <section class="box" id="queue">
+        <div class="line"><h3>{{ icon('BookOpen') }}今日精读</h3>
+          <button id="refresh">{{ icon('RefreshCw') }}刷新</button></div>
+        <div id="jobs" aria-live="polite"></div>
+        <div id="selection">
+          <p class="muted">按今日精选排序，优先近期论文和重点机构报告。可手动改选。</p>
+          <div id="choices">正在筛选有 PDF 的未读论文…</div>
+          <div class="line bottom">
+            <small id="chosen"></small>
+            <button id="run" class="primary" disabled>{{ icon('Sparkles') }}立即生成草稿</button>
+          </div>
+          <small>手动运行仅生成草稿，会占用今天的精读计划。仅发送 PDF 文字和术语表，按章节调用模型，可能产生多次 API 费用。</small>
+        </div>
+      </section>
+      <section class="box" id="past" hidden>
+        <h3>{{ icon('Clock3') }}最近记录</h3>
+        <div id="history"></div>
+      </section>
+      <section class="guide">
+        <h3>选文与精读规则</h3>
+        <p>近 30 天内的未读论文和技术报告须有可用 PDF。已有笔记、高亮、飞书关联或任务记录的论文会跳过。可在<a href="/?view=today">今日精选</a>调整推荐权重。</p>
+        <p>全文按章节分析，保留匹配原文的引文和页码。根据图注提取架构图、实验图、消融图，每类最多一张。图文与结论请对照原文核实。</p>
+        <p id="syncState"></p>
+      </section>
+    </div>
+    <aside>
+      <form class="box" id="plan">
+        <div class="line"><h3>{{ icon('CalendarDays') }}精读计划</h3>
+          <label class="toggle">每天运行<input type="checkbox" id="enabled" role="switch"></label></div>
+        <div class="fields">
+          <label>本机时间<input type="time" id="time" value="08:30" required></label>
+          <label>每天篇数<select id="count">{% for n in [1,2,3] %}<option value="{{ n }}">{{ n }} 篇</option>{% endfor %}</select></label>
+        </div>
+        <div class="model"><strong id="model"></strong><small id="modelHint"></small></div>
+        <label>定时任务完成后
+          <select id="mode">
+            <option value="review">人工审核后发布</option>
+            <option value="auto">自动发布到飞书</option>
+          </select>
+        </label>
+        <div class="destination">
+          <div class="line"><strong>飞书云文档</strong><button type="button" id="choose">选择位置</button></div>
+          <div id="target" class="muted"></div>
+          <small id="naming"></small>
+        </div>
+        <small id="scheduleHint">需保持本机服务运行。错过时间后，当天打开服务会补跑一次。</small>
+        <button type="submit" id="savePlan" class="primary" disabled>保存计划</button>
+      </form>
+    </aside>
+  </div>
+</main>
+{% endblock %}

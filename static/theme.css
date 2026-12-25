@@ -1,0 +1,97 @@
+:root {
+  --surface: #fff;
+  --ink: #19233b;
+  --muted: #687994;
+  --pale: #edf2ff;
+  /* Keep browser auto-darkening from inverting an explicitly light page. */
+  color-scheme: only light;
+}
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --blue: #91b1ff;
+  --ink: #e8edf8;
+  --gray: #a1aec5;
+  --muted: #a1aec5;
+  --line: #2c374a;
+  --pale: #243859;
+  --surface: #171f2d;
+  --canvas: #0f1520;
+  --control: #202b3d;
+  --edge: #384861;
+  --secondary: #c2cde0;
+  --action: #365fdf;
+  background: var(--canvas);
+}
+#appearance, #themeMenu button {
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  font: inherit;
+}
+#appearance { flex: none; width: 32px; height: 32px; justify-content: center; padding: 0; }
+#appearance svg, #themeMenu svg {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+:root[data-theme=dark] #appearance svg:first-child,
+:root[data-theme=light] #appearance svg:last-child,
+:root[data-theme=light] #paperOption { display: none; }
+#themeMenu {
+  box-sizing: border-box;
+  position: fixed;
+  inset: 65px var(--gutter, 14px) auto auto;
+  margin: 0;
+  padding: 6px;
+  width: 210px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  box-shadow: 0 12px 36px #06112830;
+  font-size: 13px;
+}
+#themeMenu button {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  color: var(--ink);
+  justify-content: flex-start;
+  gap: 10px;
+}
+#themeMenu button svg:last-child { margin-left: auto; visibility: hidden; }
+#themeMenu button[aria-pressed=true] svg:last-child { visibility: visible; }
+#systemAppearance { font-size: 12px; color: var(--muted); }
+#themeHint { margin: 6px 10px; color: var(--muted); font-size: 12px; }
+#appearance:hover, #themeMenu button:hover, #themeMenu button[aria-pressed=true] {
+  color: var(--blue);
+  background: var(--pale);
+}
+#paperOption {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 5px 9px;
+  margin-top: 6px;
+  padding: 12px 10px 6px;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+  align-items: center;
+}
+#darkPaper { margin: 0; accent-color: var(--blue); width: 16px; height: 16px; }
+#paperOption small { grid-column: 2; color: var(--muted); line-height: 1.6; font-size: 12px; }
+@media (max-width: 950px) { #themeMenu { top: 55px; } }
+#setupHelp { width:min(410px,94vw); color:var(--ink); background:var(--surface); padding:25px; border:1px solid var(--line); border-radius:16px; font:14px/1.75 "Segoe UI","Microsoft YaHei UI",sans-serif }
+#setupHelp::backdrop { background:#0c172d66 }
+#setupHelp strong { display:block; font-size:18px; margin-bottom:10px }
+#setupHelp p { color:var(--muted); margin:0 0 20px }
+#setupHelp div { display:flex; gap:8px; justify-content:flex-end }
+#setupHelp :is(a,button) { display:inline-flex; padding:7px 14px; height:auto; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--ink); white-space:nowrap; font:inherit; text-decoration:none; cursor:pointer }
+#setupHelp a { background:#315ef6; color:white; border-color:transparent }

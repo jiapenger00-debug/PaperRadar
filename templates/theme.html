@@ -1,0 +1,22 @@
+{% macro theme_icon(name) -%}
+<svg aria-hidden="true"><use href="/static/icons.svg#{{ name }}"/></svg>
+{%- endmacro %}
+<button id="appearance" type="button" popovertarget="themeMenu" aria-label="外观" title="外观">
+  {{ theme_icon('Sun') }}{{ theme_icon('Moon') }}
+</button>
+<div id="themeMenu" popover aria-label="外观">
+  {% for value, name, label in [('light','Sun','浅色'), ('dark','Moon','深色'), ('system','Monitor','跟随系统')] %}
+  <button type="button" data-preference="{{ value }}">
+    {{ theme_icon(name) }}{{ label }}
+    {% if value == 'system' %}<span id="systemAppearance"></span>{% endif %}
+    {{ theme_icon('Check') }}
+  </button>
+  {% endfor %}
+  <p id="themeHint" hidden>浏览器未能保存外观设置，仅本页生效。</p>
+  {% if paper is defined %}
+  <label id="paperOption">
+    <input id="darkPaper" type="checkbox"> PDF 深色纸张
+    <small>图表颜色也会变化，取消可查看原色。</small>
+  </label>
+  {% endif %}
+</div>

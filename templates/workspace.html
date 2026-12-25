@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="darkreader-lock">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; object-src 'none'; base-uri 'none'">
+  <title>{% block title %}{% endblock %} · PaperRadar</title>
+  <link rel="icon" href="/static/logo.svg">
+  <link rel="stylesheet" href="/static/theme.css">
+  <link rel="stylesheet" href="/static/workspace.css">
+  <link rel="stylesheet" href="/static/vendor/editor/katex/dist/katex.min.css">
+  <script src="/static/theme.js"></script>
+  <script defer src="/static/setup-help.js"></script>
+  <script defer src="/static/vendor/editor/marked/lib/marked.umd.js"></script>
+  <script defer src="/static/vendor/editor/dompurify/dist/purify.min.js"></script>
+  <script defer src="/static/vendor/editor/katex/dist/katex.min.js"></script>
+  <script defer src="/static/workspace.js"></script>
+  {% block scripts %}{% endblock %}
+</head>
+<body>
+<header>
+  <a href="/?view=notes" title="我的笔记"><img width="28" height="28" src="/static/logo.svg" alt="PaperRadar"></a>
+  {% block header %}{% endblock %}
+  {% include 'theme.html' %}
+</header>
+{% block body %}{% endblock %}
+<dialog id="panel"><div class="line"><h2></h2><button id="dismiss" aria-label="关闭">✕</button></div><section></section></dialog>
+<output id="notice" hidden role="status"></output>
+</body>
+</html>
