@@ -1,0 +1,54 @@
+.searchdesk {width:min(1140px,94vw);margin:28px auto;padding-bottom:60px}
+.searchdesk svg {width:20px;height:20px;stroke:currentColor;stroke-width:1.8;fill:none;flex:none}
+.bar {display:flex;align-items:center;background:var(--surface);padding:8px 9px 8px 19px;border:1px solid var(--line);border-radius:12px;color:var(--muted)}
+.bar:focus-within {border-color:var(--blue);box-shadow:0 0 0 3px var(--pale)}
+.bar input {flex:1;min-width:0;color:var(--ink);border:0;outline:none;font-size:16px}
+.bar button {font-weight:600;padding:9px 28px}
+.searchdesk input {accent-color:var(--blue)}
+.options {justify-content:flex-start;font-size:13px;color:var(--muted);margin:12px 0 22px;flex-wrap:wrap}
+.options label,aside label {display:flex;align-items:center;gap:5px;cursor:pointer}
+#halt {margin-left:auto}
+#expansion {overflow-wrap:anywhere}
+.columns {display:grid;grid-template-columns:minmax(0,1fr) 238px;gap:26px;align-items:start}
+.columns aside, .columns section {background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:0 25px}
+.columns aside {grid-column:2;grid-row:1;padding:19px}
+.columns aside h2 {font-size:14px;padding-bottom:10px;border-bottom:1px solid var(--line);margin-bottom:10px}
+.columns aside label {padding:7px 0}
+.columns aside input {margin-left:0}
+.columns aside small {margin-left:auto;font:12px/1.5 Consolas,"Microsoft YaHei UI",sans-serif}
+.columns aside p {font-size:12px;line-height:1.8;color:var(--muted);padding-top:15px}
+.columns aside .problem {color:#bc6533}
+:root[data-theme=dark] .columns aside .problem {color:#ffc68c}
+#kinds {display:flex;gap:20px;overflow:auto;border-bottom:1px solid var(--line)}
+#kinds button {border:0;border-radius:0;padding:16px 1px 12px;border-bottom:3px solid transparent;color:var(--muted)}
+#kinds [aria-pressed=true] {border-bottom-color:var(--blue);color:var(--blue);font-weight:600}
+#message {font-size:13px;color:var(--muted);padding:16px 0}
+#hits article {padding:18px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+#hits article:first-child {padding-top:3px;border:0}
+#hits h2 {line-height:1.4;margin:7px 0;font-size:18px}
+#hits h2 a {color:var(--ink);white-space:normal}
+#hits h2 a:hover {color:var(--blue)}
+#hits p {font-size:14px;line-height:1.65;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin:8px 0}
+#hits .meta,#hits .out {display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;font-size:13px}
+#hits .meta {color:var(--muted)}
+#hits .meta b {color:var(--blue)}
+#hits .out {margin-top:13px}
+#hits .out button {padding:5px 12px;color:var(--blue);background:var(--pale);border-color:transparent}
+#hits .out button:first-of-type {margin-left:auto}
+#more {width:100%;margin-bottom:18px}
+#hits .idea {display:flex;justify-content:space-between;align-items:center;width:100%;border:0;border-top:1px solid var(--line);padding:19px 0;border-radius:0;text-align:left;white-space:normal}
+.idea strong {display:block;font-size:16px}
+.idea svg {color:var(--blue)}
+@media(max-width:780px){
+ .columns {display:flex;flex-direction:column;gap:14px}
+ .columns aside,.columns section {width:100%;padding:0 14px}
+ .columns aside {display:flex;flex-wrap:wrap;gap:0 13px;padding:10px 14px}
+ .columns aside h2 {display:none}
+ .columns aside label {font-size:13px;padding:3px 0}
+ .columns aside p {padding-top:5px}
+ #kinds {gap:14px}
+ .searchdesk {margin-top:14px}
+ .bar button {padding:8px 15px}
+ .options {margin-bottom:12px}
+ .bar input {font-size:14px}
+}

@@ -21,6 +21,7 @@ import similarity
 import picks
 import daily
 from preferences import preferences
+from explore import explore
 from study import study
 from cloud import cloud
 import translation
@@ -32,6 +33,7 @@ app.register_blueprint(study)
 app.register_blueprint(cloud)
 app.register_blueprint(daily.daily)
 app.register_blueprint(preferences)
+app.register_blueprint(explore)
 app.config.update(MAX_CONTENT_LENGTH=128 * 1024, TRUSTED_HOSTS=['localhost', '127.0.0.1'])
 db.init()
 download_locks = [threading.Lock() for _ in range(32)]
@@ -317,6 +319,14 @@ def folder_update():
     except sqlite3.IntegrityError:
         abort(409, '已有同名分类')
     return jsonify(id=fid)
+
+
+@app.get('/api/papers/<int:pid>')
+def detail_record(pid):
+    p=get_paper(pid)
+    with db.database() as conn:
+        p['folders']=[row[0] for row in conn.execute('SELECT folder FROM membership WHERE paper=?',(pid,))]
+    return jsonify(p)
 
 
 @app.post('/api/papers/<int:pid>')

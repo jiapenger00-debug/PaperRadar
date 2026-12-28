@@ -1,0 +1,38 @@
+{% extends "workspace.html" %}
+{% block title %}多源搜索{% endblock %}
+{% block scripts %}
+<link rel="stylesheet" href="/static/explore.css">
+<script defer src="/static/explore.js"></script>
+{% endblock %}
+{% block header %}<h1>多源搜索</h1><a href="/?view=today">今日精选</a><a href="/">返回文库</a>{% endblock %}
+{% block body %}
+<main class="searchdesk">
+  <form id="lookup" role="search">
+    <div class="bar">
+      <svg aria-hidden="true"><use href="/static/icons.svg#Search"/></svg>
+      <input id="term" type="search" aria-label="检索词" required maxlength="300" autocomplete="off" placeholder="输入研究方向、论文标题、作者或项目名称">
+      <button type="submit" class="primary">搜索</button>
+    </div>
+    <div class="line options">
+      <label><input type="checkbox" checked id="expand"> 中英术语匹配</label>
+      <span id="expansion"></span>
+      <button type="button" id="halt" hidden>停止等待</button>
+    </div>
+  </form>
+  <div class="columns">
+    <aside>
+      <h2>检索来源</h2>
+      {% for name,label in sources.items() %}
+      <label><input checked name="provider" type="checkbox" value="{{name}}"> {{label}}<small id="src-{{name}}">—</small></label>
+      {% endfor %}
+      <p>提交后，检索词会发送到勾选的联网来源，结果按来源排名、匹配度和交叉收录合并。只勾选「文库与机构」可离线搜索。</p>
+    </aside>
+    <section>
+      <div id="kinds" role="group" aria-label="结果类型"></div>
+      <p id="message" role="status">选择一个方向，或直接输入检索词。</p>
+      <div id="hits"></div>
+      <button type="button" id="more" hidden>显示更多</button>
+    </section>
+  </div>
+</main>
+{% endblock %}

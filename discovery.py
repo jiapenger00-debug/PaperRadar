@@ -104,11 +104,11 @@ def announcement_topics():
     return groups
 
 
-def online_search(text):
+def online_search(text, limit=50, timeout=(6, 18)):
     match = re.fullmatch(r'(?:(?:https?://)?arxiv\.org/(?:abs|pdf)/|arxiv:\s*)?'
                          r'(\d{4}\.\d{4,5}|[a-z.-]+/\d{7})(?:v\d+)?(?:\.pdf)?', text, re.I)
     if match:
-        response = get_response('', ids=[match[1]])
+        response = get_response('', ids=[match[1]],timeout=timeout)
     else:
         text = ' '.join(TOPICS.get(text, {}).get('query', '').split()) or text
         if not re.search(r'\b(?:ti|abs|au|cat|all|id):', text):
@@ -116,7 +116,7 @@ def online_search(text):
             if not terms:
                 raise ValueError('请输入关键词或 arXiv 编号')
             text = ' AND '.join(f'all:{t}' for t in terms)
-        response = get_response(text, limit=50, sort='relevance')
+        response = get_response(text, limit=limit, sort='relevance',timeout=timeout)
     return [from_arxiv(e) for e in parse_response(response)]
 
 

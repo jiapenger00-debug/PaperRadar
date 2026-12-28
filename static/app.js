@@ -83,7 +83,9 @@ function renderNav() {
       ${icons(icon)}${label}${counts[name] ? `<small>${counts[name]}</small>` : ''}</button>`;
   };
   $('#navigation').innerHTML = `
-    ${['discover', 'today'].map(nav).join('')}
+    ${nav('discover')}
+    <button data-action="explore">${icons('Globe')}多源搜索</button>
+    ${nav('today')}
     <button data-action="daily">${icons('CalendarDays')}每日论文学习</button>
     ${['focus', 'classics', 'orgs', 'reports'].map(nav).join('')}
     <div class="rule"></div>
@@ -468,7 +470,7 @@ async function refresh(withState = true) {
   $('#count').textContent = data.total.toLocaleString() + (['discover', 'online', 'classics', 'notes'].includes(state.view) ? ' 篇' : ' 条');
   if (!$('#filters').hidden) renderFilters();
   $('#suggest').innerHTML = state.q && state.scope === 'local' && state.view !== 'notes'
-    ? button('remote', 'Globe', '在 arXiv 联网检索 “' + state.q + '”')
+    ? button('exploreQuery','Globe','多源搜索 “'+state.q+'”') + button('remote', 'Search', '仅查 arXiv')
     : state.view === 'online' ? button('discover', 'ArrowLeft', '返回本地论文库') : '';
   renderCards();
 }
@@ -776,6 +778,8 @@ async function act(action, el, p) {
     case 'menu': document.body.classList.add('menu-open'); break;
     case 'lab': window.open('/lab','_blank','noopener'); break;
     case 'daily': window.location.assign('/daily'); break;
+    case 'explore': window.location.assign('/explore'); break;
+    case 'exploreQuery': window.location.assign('/explore#'+encodeURIComponent($('#query').value.trim())); break;
     case 'pickSettings': await pickSettings(); break;
     case 'savePicks': {
       const topics = [...modal.querySelectorAll('.pickTopics :checked')].map(el=>el.value);
@@ -854,7 +858,7 @@ async function act(action, el, p) {
       break;
     }
     case 'scope':
-      pop(el, button('local', 'Search', '本地检索') + button('online', 'Globe', 'arXiv 联网'));
+      pop(el, button('local', 'Search', '本地检索') + button('exploreQuery','Globe','多源搜索') + button('online', 'Globe', 'arXiv 联网'));
       break;
     case 'online':
     case 'local':
@@ -1085,5 +1089,7 @@ else {
   refresh().then(()=>{
     if(initialParams.get('panel')==='sync')settings();
     if(initialParams.get('panel')==='picks')pickSettings();
+    const pid=initialParams.get('paper');
+    if(/^\d+$/.test(pid))api('papers/'+pid).then(detail);
   });
 }

@@ -168,7 +168,7 @@ def identity_keys(item):
     if item.get('doi'):
         yield 'doi:' + item['doi'].lower()
     for link, label in item['links'].items():
-        if label in ('项目', '代码') and item['kind'] == '论文':
+        if (label in ('项目', '代码') and item['kind'] == '论文') or (label == '项目' and item['kind']=='代码'):
             continue
         yield 'url:' + link.split('#')[0].rstrip('/')
     # Avoid merging e.g. different projects' release tags.
