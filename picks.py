@@ -1,7 +1,7 @@
 """Explainable local ranking. Weights are relative to the evidence available."""
 from datetime import date, timedelta
 import json
-from math import log1p
+from math import log1p, sqrt
 
 from aslite import db
 from discovery import TOPICS, PATTERNS
@@ -76,8 +76,11 @@ def rank(library, selected, focus, daily, personal=False):
         selected[:] = [p for p in selected if cutoff <= p['date'] <= today.isoformat()
                        and not p['read'] and not p.get('catalog_only')]
     related = {}
+    saved_count = 0
     if prefs['weights']['saved']:
-        related = similarity.scores(tuple((p['id'], p['title'], p['summary'], p['saved']) for p in library))
+        records = tuple((p['id'], p['title'], p['summary'], p['saved']) for p in library)
+        saved_count = sum(bool(saved) for _, _, _, saved in records)
+        related = similarity.scores(records)
     peak = max((v for v, _ in related.values()), default=0)
     profile = Profile(library)
     if daily or personal:
@@ -85,9 +88,16 @@ def rank(library, selected, focus, daily, personal=False):
     for p in selected:
         score(p, prefs, focus, related, peak)
         profile.apply(p)
+        match = p['pick'].get('affinity',0)
+        if saved_count:
+            similarity_sum, _ = related.get(p['id'], (0, []))
+            # Keep real text overlap in the sort key even when the learned profile has other interests.
+            weight = min(1.5, prefs['weights']['saved'] / 20)
+            match += weight * min(1, similarity_sum / sqrt(saved_count))
+        p['pick']['match'] = match
     week = (today - timedelta(days=6)).isoformat()
     selected.sort(key=lambda p: (p['pick'].get('feedback')!=-1,daily and p['date'] >= week,
-                                 int(20*p['pick'].get('affinity',0)) if personal else 0,
+                                 int(20*p['pick']['match']) if personal else 0,
                                  p['pick']['score'] if p['pick']['score'] is not None else -1,
                                  len(p['pick']['available']), p['date'], p['id']), reverse=True)
     if daily:

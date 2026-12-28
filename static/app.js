@@ -216,7 +216,7 @@ function renderHeading() {
     special += `<div class="similarInfo">${icons('Bookmark')}${h(message)}</div>`;
   }
   if (state.view === 'personal') {
-    special = `<div class="strip"><span>从整个文库推荐未读论文。默认先按兴趣匹配度分组，组内按推荐分排序。</span></div>`;
+    special = `<div class="strip"><span>从整个文库推荐未读论文。结合兴趣画像与收藏的内容排序。</span></div>`;
   }
   if (['today','personal'].includes(state.view) || state.sort === 'smart') {
     special += `<div class="strip">${button('profile','Sparkles','兴趣画像','class="outline"')}

@@ -47,6 +47,25 @@ class SignalsTest(LibraryTest):
         self.assertIn('saved', items[0]['pick']['available'])
         self.assertEqual(self.client.get('/api/papers?sort=smart').json['total'], 17)
 
+    def test_personal_order_uses_current_bookmarks(self):
+        today = date.today().isoformat()
+        saved, match, popular = db.store([
+            item('Dexterous grasping with tactile sensing', 'https://example.org/seed', today, '论文'),
+            item('Tactile sensing for dexterous grasping', 'https://example.org/match', today, '论文',
+                 summary='A robot uses tactile sensing to improve dexterous grasping.'),
+            item('Large-scale distributed language model training', 'https://example.org/popular',
+                 today, '论文', votes=100, citations=100),
+        ])
+        self.post(f'/api/papers/{saved}', {'saved': True})
+        self.post('/api/interests', {'action':'search','q':'language model training'})
+        picks = self.client.get('/api/papers?view=personal').json['items']
+        self.assertLess([p['id'] for p in picks].index(match), [p['id'] for p in picks].index(popular))
+        self.assertTrue(any(reason.startswith('收藏相似') for reason in picks[0]['pick']['reasons']))
+        self.post(f'/api/papers/{saved}', {'saved': False})
+        picks = self.client.get('/api/papers?view=personal').json['items']
+        self.assertEqual(picks[0]['id'], popular)
+        self.assertFalse(any('收藏相似' in reason for paper in picks for reason in paper['pick']['reasons']))
+
     def test_metrics_merge_and_order(self):
         row = dict(id='2502.05855', title='DexVLA', publishedAt='2025-02-15', upvotes=9,
                    githubStars=78, githubRepo='https://github.com/example/repo')
