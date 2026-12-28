@@ -73,6 +73,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 events.on('pagesinit', () => {
+  trackActiveReading();
   $('#total').textContent = '/ ' + viewer.pagesCount;
   viewer.currentScaleValue = 'page-width';
   if (location.hash) links.setHash(location.hash.slice(1));
@@ -89,6 +90,24 @@ events.on('pagesinit', () => {
     progressTimer = setTimeout(saveProgress, 400);
   }
 });
+
+function trackActiveReading() {
+  const pid = Number(document.body.dataset.api.split('/').pop());
+  let activity = performance.now(), previous = activity, seconds = 0;
+  for(const event of ['pointerdown','pointermove','keydown','wheel','touchstart','focus']){
+    window.addEventListener(event,()=>{activity=performance.now();},{passive:true});
+  }
+  setInterval(()=>{
+    const now=performance.now(), elapsed=now-previous;
+    previous=now;
+    if(document.hidden || !document.hasFocus() || elapsed>3500 || now-activity>90000)return;
+    seconds+=elapsed/1000;
+    if(seconds<15)return;
+    seconds-=15;
+    fetch('/api/interests',{method:'POST',headers:{'Content-Type':'application/json','X-Radar':'1'},
+      body:JSON.stringify({action:'dwell',pid})}).catch(()=>{});
+  },1000);
+}
 events.on('pagerendered', ({ error }) => {
   if (error) showError('页面渲染失败，请点击右上角打开原始 PDF。');
   else $('#loading').hidden = true;

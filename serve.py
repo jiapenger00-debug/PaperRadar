@@ -22,6 +22,7 @@ import picks
 import daily
 from preferences import preferences
 from explore import explore
+import interests
 from study import study
 from cloud import cloud
 import translation
@@ -34,6 +35,7 @@ app.register_blueprint(cloud)
 app.register_blueprint(daily.daily)
 app.register_blueprint(preferences)
 app.register_blueprint(explore)
+app.register_blueprint(interests.interests)
 app.config.update(MAX_CONTENT_LENGTH=128 * 1024, TRUSTED_HOSTS=['localhost', '127.0.0.1'])
 db.init()
 download_locks = [threading.Lock() for _ in range(32)]
@@ -197,6 +199,7 @@ def search():
     q = request.json.get('q', '').strip()
     if not 1 <= len(q) <= 300:
         abort(400, '查询长度应为 1 到 300 个字符')
+    interests.remember_search(q)
     return jsonify(ids=db.store(online_search(q)))
 
 
@@ -220,6 +223,8 @@ def list_papers():
         'today': lambda p: p['kind'] in ('论文', '技术报告') or p.get('arxiv') or (
             p['kind'] in ('研究动态', '模型') and p['orgs']),
         'discover': lambda p: p['kind'] in ('论文', '技术报告') or p.get('arxiv'),
+        'personal': lambda p: not p['read'] and not p.get('catalog_only') and (
+            p['kind'] in ('论文','技术报告') or p.get('arxiv')),
         'classics': lambda p: p.get('classics') and (
             not args.get('catalog') or args['catalog'] in p['classics']),
         'orgs': lambda p: bool(p['orgs']),
@@ -269,8 +274,8 @@ def list_papers():
                 continue
         selected.append(p)
     sort = args.get('sort')
-    if view == 'today' or (sort == 'smart' and view not in ('reports', 'notes')):
-        picks.rank(library, selected, focused_orgs(sync.sources()), view == 'today')
+    if view in ('today','personal') or (sort == 'smart' and view not in ('reports', 'notes')):
+        picks.rank(library, selected, focused_orgs(sync.sources()), view == 'today',personal=view=='personal')
     if view == 'notes':
         selected = list(notebook(selected, terms, args.get('section', '')))
     if sort in ('votes', 'stars', 'citations'):
@@ -283,9 +288,9 @@ def list_papers():
         selected.sort(key=lambda p: (p['added'], p['id']), reverse=True)
     elif view == 'notes':
         selected.sort(key=lambda p: (p['note_edited'] or '', p['id']), reverse=True)
-    elif view == 'online':
+    elif view == 'online' and sort!='smart':
         selected.sort(key=lambda p: ids[p['id']])
-    elif view not in ('reports', 'today') and sort != 'smart':
+    elif view not in ('reports', 'today','personal') and sort != 'smart':
         selected.sort(key=lambda p: (p['score'], sync.rank(p)), reverse=True)
     if sort == 'similar' and view not in ('reports', 'notes'):
         similarity.rank(library, selected)
@@ -354,6 +359,8 @@ def update_paper(pid):
                         continue
                     db.note_edited(conn, pid)
                 conn.execute(f'UPDATE papers SET {field}=? WHERE id=?', (val, pid))
+                if field=='read':
+                    interests.record(conn,'read',pid,val)
         if 'folders' in request.json:
             conn.execute('DELETE FROM membership WHERE paper=?', (pid,))
             try:

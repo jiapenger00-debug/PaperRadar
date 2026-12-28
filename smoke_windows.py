@@ -113,13 +113,23 @@ def run(folder, original=Path(__file__).resolve().with_name('PaperRadar.exe')):
     with launch(cmd,session,url):
         for route in ('/static/app.js','/api/state'):
             session.get(url+route,timeout=5).raise_for_status()
-        for route in ('/','/daily','/lab','/settings',f'/reader/{pid}',f'/write/{pid}'):
+        for route in ('/','/daily','/lab','/settings','/explore',f'/reader/{pid}',f'/write/{pid}'):
             page = session.get(url+route,timeout=5)
             page.raise_for_status()
             assert '<meta name="darkreader-lock">' in page.text, route
         assert 'color-scheme: only light' in session.get(url+'/static/theme.css',timeout=5).text
         assert not session.get(url+'/api/daily').json()['ready']
         assert session.get(url+'/api/preferences').json()['welcome']
+        assert session.get(url+'/api/interests').json()['total']==0
+        search = session.post(url+'/api/explore',json={'q':'Offline','sources':['local']}).json()
+        for _ in range(25):
+            results = session.get(url+'/api/explore/'+search['token']).json()
+            if results['done']:
+                break
+            time.sleep(.1)
+        assert results['done'] and results['items'][0]['local']==pid
+        assert session.get(url+'/api/interests').json()['terms'][0]['term']=='offline'
+        assert session.get(url+'/api/papers?view=personal').json()['items'][0]['id']==pid
         config = session.get(url+'/api/translation').json()
         assert config['secure']
         assert not config['providers']['minimax']['configured']
@@ -137,6 +147,7 @@ def run(folder, original=Path(__file__).resolve().with_name('PaperRadar.exe')):
         assert session.get(url+'/api/daily').json()['ready']
         assert session.get(url+'/api/translation').json()['providers']['minimax']['configured']
         assert session.get(path+'/highlights?include_note=1').json()['note']=='中文笔记'
+        assert session.get(url+'/api/interests').json()['total']==1
     print('Windows EXE smoke checks passed.')
 
 

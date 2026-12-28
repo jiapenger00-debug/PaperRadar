@@ -13,6 +13,7 @@ import requests
 from aslite import db
 from discovery import item, search_text
 from search_sources import SOURCES, expand, matches, url
+from interests import remember_search
 
 explore = Blueprint('explore',__name__)
 _pool = ThreadPoolExecutor(max_workers=10,thread_name_prefix='search')
@@ -155,6 +156,7 @@ def start():
         abort(400,'请选择检索来源')
     q=q.strip()
     term=expand(q) if data.get('expand',True) else q
+    remember_search(q)
     key=secrets.token_hex(16)
     with _lock:
         cleanup()

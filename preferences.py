@@ -19,7 +19,7 @@ import picks
 import sync
 
 preferences = Blueprint('preferences',__name__)
-VERSION = '1.0.0'
+VERSION = '1.1.0'
 
 
 def proxy_value(raw):

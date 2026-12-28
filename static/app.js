@@ -10,6 +10,7 @@ const modal = $('#modal');
 const popup = $('#popup');
 const views = {
   today: ['Sparkles', '今日精选'],
+  personal: ['ScanSearch', '为你推荐'],
   focus: ['Radar', '重点发布'], notes: ['NotebookPen', '我的笔记'],
   classics: ['BookMarked', '经典论文'],
   discover: ['Compass', '论文发现'], orgs: ['Building2', '机构追踪'], reports: ['Newspaper', '研究简报'],
@@ -18,6 +19,7 @@ const views = {
 };
 const sorts = {rank: '综合排序', latest: '最新发表', oldest: '最早发表', added: '最近收录'};
 function sortOptions() {
+  if (state.view === 'personal') return {rank:'兴趣匹配',latest:'最新发表',citations:'引用次数'};
   if (state.view === 'today') return {rank: '智能推荐', latest: '最新发表', votes: 'HF 点赞', citations: '引用次数'};
   if (state.view === 'notes') return {rank: '最近编辑', latest: '最新发表', oldest: '最早发表'};
   if (['discover', 'focus', 'classics', 'orgs', 'online'].includes(state.view)) {
@@ -86,6 +88,7 @@ function renderNav() {
     ${nav('discover')}
     <button data-action="explore">${icons('Globe')}多源搜索</button>
     ${nav('today')}
+    ${nav('personal')}
     <button data-action="daily">${icons('CalendarDays')}每日论文学习</button>
     ${['focus', 'classics', 'orgs', 'reports'].map(nav).join('')}
     <div class="rule"></div>
@@ -212,8 +215,12 @@ function renderHeading() {
       '先点书签收藏感兴趣的论文，即可按相似度排序。当前按综合排序显示。';
     special += `<div class="similarInfo">${icons('Bookmark')}${h(message)}</div>`;
   }
-  if (state.view === 'today' || state.sort === 'smart') {
-    special += `<div class="strip">${button('pickSettings', 'Settings2', '推荐偏好', 'class="outline"')}
+  if (state.view === 'personal') {
+    special = `<div class="strip"><span>从整个文库推荐未读论文。默认先按兴趣匹配度分组，组内按推荐分排序。</span></div>`;
+  }
+  if (['today','personal'].includes(state.view) || state.sort === 'smart') {
+    special += `<div class="strip">${button('profile','Sparkles','兴趣画像','class="outline"')}
+      ${button('pickSettings', 'Settings2', '推荐偏好', 'class="outline"')}
       ${button('chooseFocus', 'Radar', '重点机构', 'class="outline"')}<span>点开推荐分查看依据</span></div>`;
   }
   if (['stars', 'votes', 'citations'].includes(state.sort)) {
@@ -223,6 +230,43 @@ function renderHeading() {
 }
 
 const weightNames = {topic:'研究方向', org:'重点机构', saved:'收藏相似', community:'社区热度', influence:'发表与引用', artifacts:'代码或模型'};
+function feedback(p){
+  const voted=p.pick?.feedback;
+  return [1,-1].map(n=>button('feedback','',voted===n?'撤销'+(n===1?'感兴趣':'少推荐'):(n===1?'感兴趣':'少推荐'),
+    `data-pid="${p.id}" data-vote="${voted===n?0:n}" aria-pressed="${voted===n}"`)).join('');
+}
+
+let profileLimit=20;
+async function showProfile(){
+  const data=await api('interests?limit='+profileLimit);
+  dialog('研究兴趣画像',`
+    <div class="learning"><div><strong>${data.enabled?'正在本机学习':'已暂停学习与个性化排序'}</strong>
+    <p class="secondary">${Object.entries(data.summary).map(([name,n])=>h(name)+' '+n).join(' · ')||'还没有学习记录'}</p></div>
+    ${button('adjust','',data.enabled?'暂停学习':'恢复学习',`class="outline" data-opt="pause" data-paused="${data.enabled}"`)}</div>
+    <p class="secondary">根据搜索词、前台阅读时间、已读标记、高亮行为和主动反馈学习。最近的行为影响更大。画像只保存在本机，不读取笔记和高亮正文。</p>
+    <h3>关注的研究内容</h3>
+    ${data.topics.length?`<div class="tags profileShare" title="研究方向在可识别信号中的相对权重">${data.topics.map(t=>`<span class="tag tag${state.info.topics.indexOf(t.name)}">${h(t.name)} · ${t.share}%</span>`).join('')}</div>`:''}
+    ${data.terms.length?`<p class="secondary">条形长度表示相对关注度，右侧是主要依据。点击关键词可前往多源搜索。</p>
+    <div class="profileTerms">${data.terms.map(t=>`<button data-action="profileTerm" data-term="${h(t.term)}"><b>${h(t.term)}</b>
+      <span><i style="width:${t.share}%"></i></span><small>${h(t.source)}</small></button>`).join('')}</div>`:
+    '<p class="secondary">试试搜索感兴趣的方向，阅读 PDF 或在论文上点「感兴趣」。没有信号时沿用原来的推荐偏好。</p>'}
+    <label class="weight">推荐分权重上限<input type="range" id="strength" min="0" max="75" value="${data.strength}">
+      <output>${data.strength}%</output></label>
+    <p class="secondary">信号较少时实际权重较低。少推荐的论文会从精选和为你推荐中隐藏。暂停后沿用原推荐偏好，保留已学记录。</p>
+    <div class="learning"><h3>学习记录 · ${data.total}</h3>${data.total?button('adjust','','清空画像','class="danger" data-opt="clear"'):''}</div>
+    ${data.recent.map(row=>`<div class="profileRow"><div><small>${h(row.label)} · ${h(row.date)}
+      ${row.kind==='dwell'?' · '+row.amount+' 秒':row.kind==='search'?' · '+row.amount+' 次':''}${row.muted?' · 已忽略':''}</small>
+      <div>${h(row.title)}</div></div>${button('adjust','','移除',`data-opt="remove" data-record="${row.id}"`)}</div>`).join('')}
+    ${data.total>data.recent.length?button('profileMore','','查看更多记录','class="outline"'):''}
+    <p class="secondary">最多保留 180 天、1000 条记录。文库 ZIP 备份含画像，清空画像不会删除书签和笔记。</p>`,'profile');
+  const slider=$('#strength');
+  slider.oninput=()=>slider.nextElementSibling.value=slider.value+'%';
+  slider.onchange=async ()=>{
+    await api('interests',{action:'strength',value:+slider.value});
+    await refresh(false);
+    toast('已更新画像权重');
+  };
+}
 async function pickSettings() {
   const prefs = await api('picks');
   dialog('推荐偏好', `<h3>优先方向</h3><div class="pickTopics">${state.info.topics.map(t =>
@@ -382,7 +426,9 @@ function card(p) {
         : `<div class="byline"><span>${h(authors)}</span><time>${h(stamp)}</time></div>`}
       ${metrics(p)}
       ${p.pick ? `<details class="why"><summary>${p.pick.score === null ? '数据不足' : '推荐 ' + p.pick.score + ' 分'} · ${h(p.pick.reasons.slice(0,2).join(' · ') || '暂无匹配信号')}</summary>
-        ${h(p.pick.reasons.join(' · '))}<br>参与计分 · ${h(p.pick.available.map(k=>weightNames[k]).join('、') || '无')}</details>` : ''}
+        ${h(p.pick.reasons.join(' · '))}<br>参与计分 · ${h(p.pick.available.map(k=>k==='interest'?'兴趣画像':weightNames[k]).join('、') || '无')}
+        ${p.pick.base!=null?' · 基础分 '+p.pick.base+' → 推荐分 '+p.pick.score:''}</details>
+        <div class="feedback">${feedback(p)}</div>` : ''}
       ${p.summary ? `<p class="excerpt">${h(p.summary)}</p>` : ''}
       ${p.shared_terms?.length ? `<div class="shared">${icons('Sparkles')}共同关键词 · ${h(p.shared_terms.join(' / '))}</div>` : ''}
       <div class="foot"><div class="tags">${tags(p)}</div>
@@ -716,6 +762,7 @@ function pop(el, body) {
 function menu(el, p) {
   active = p;
   pop(el, button('detail', 'NotebookPen', '详情与笔记') +
+    feedback(p) + button('profile','Sparkles','兴趣画像') +
     button('assign', 'FolderPlus', '添加到分类') +
     button('read', 'BookOpenCheck', p.read ? '标为未读' : '标为已读') +
     (p.filename ? `<a href="/api/papers/${p.id}/pdf?save" download>${icons('FileDown')}另存为 PDF</a>` +
@@ -781,6 +828,25 @@ async function act(action, el, p) {
     case 'explore': window.location.assign('/explore'); break;
     case 'exploreQuery': window.location.assign('/explore#'+encodeURIComponent($('#query').value.trim())); break;
     case 'pickSettings': await pickSettings(); break;
+    case 'profile': profileLimit=20; await showProfile(); break;
+    case 'profileMore': profileLimit+=30; await showProfile(); break;
+    case 'profileTerm': window.location.assign('/explore#'+encodeURIComponent(el.dataset.term)); break;
+    case 'feedback': {
+      const value=+el.dataset.vote;
+      await api('interests',{action:'vote',pid:+el.dataset.pid,value});
+      await refresh(false);
+      toast(value<0?'将减少同类推荐，可在兴趣画像中撤销':value?'已记录兴趣':'已撤销反馈');
+      break;
+    }
+    case 'adjust': {
+      const option=el.dataset.opt;
+      if(option==='clear'&&!confirm('清空搜索、阅读和反馈记录？收藏、已读状态和笔记都会保留。'))break;
+      const scroll=modal.scrollTop;
+      await api('interests',{action:option,paused:el.dataset.paused==='true',id:+el.dataset.record});
+      await Promise.all([showProfile(),refresh(false)]);
+      modal.scrollTop=scroll;
+      break;
+    }
     case 'savePicks': {
       const topics = [...modal.querySelectorAll('.pickTopics :checked')].map(el=>el.value);
       const weights = Object.fromEntries([...modal.querySelectorAll('[data-weight]')].map(el=>[el.dataset.weight, +el.value]));
@@ -1003,7 +1069,7 @@ document.addEventListener('submit', async e => {
     await refresh();
   } else if (e.target.id === 'search') {
     if (state.scope === 'online') await searchRemote();
-    else await localSearch();
+    else {await localSearch();learnQuery();}
   }
 });
 
@@ -1024,7 +1090,15 @@ document.addEventListener('change', async e => {
   }
 });
 
+let learnTimer;
+function learnQuery(){
+  clearTimeout(learnTimer);
+  if(state.scope!=='local'||!state.q||!['discover','today','personal','focus','classics','orgs'].includes(state.view))return;
+  return api('interests',{action:'search',q:state.q}).catch(()=>{});
+}
 $('#query').addEventListener('input', () => {
+  clearTimeout(learnTimer);
+  if(state.scope==='local')learnTimer=setTimeout(learnQuery,2000);
   clearTimeout(searchTimer);
   if (state.scope === 'local' || !$('#query').value.trim()) searchTimer = setTimeout(localSearch, 180);
 });
@@ -1080,7 +1154,7 @@ modal.addEventListener('close', () => {
 });
 document.querySelectorAll('[data-icon]').forEach(el => el.insertAdjacentHTML('afterbegin', icons(el.dataset.icon)));
 const initialParams = new URLSearchParams(location.search);
-if (['today', 'focus', 'notes', 'discover', 'classics'].includes(initialParams.get('view'))) state.view = initialParams.get('view');
+if (['today', 'personal', 'focus', 'notes', 'discover', 'classics'].includes(initialParams.get('view'))) state.view = initialParams.get('view');
 if (initialParams.get('sort') === 'similar' && state.view !== 'notes') state.sort = 'similar';
 state.q = initialParams.get('q')?.slice(0, 300) || '';
 $('#query').value = state.q;

@@ -6,6 +6,7 @@ from math import log1p
 from aslite import db
 from discovery import TOPICS, PATTERNS
 import similarity
+from interests import Profile
 
 WEIGHTS = dict(topic=30, org=20, saved=20, community=15, influence=10, artifacts=5)
 DEFAULT = dict(weights=WEIGHTS, topics=[t for t in TOPICS if t != '通用 AI'], limit=15)
@@ -67,7 +68,7 @@ def score(p, prefs, focus, related, peak):
                      reasons=reasons, available=list(values))
 
 
-def rank(library, selected, focus, daily):
+def rank(library, selected, focus, daily, personal=False):
     prefs = settings()
     today = date.today()
     if daily:
@@ -78,10 +79,15 @@ def rank(library, selected, focus, daily):
     if prefs['weights']['saved']:
         related = similarity.scores(tuple((p['id'], p['title'], p['summary'], p['saved']) for p in library))
     peak = max((v for v, _ in related.values()), default=0)
+    profile = Profile(library)
+    if daily or personal:
+        selected[:] = [p for p in selected if profile.votes.get(p['id'])!=-1]
     for p in selected:
         score(p, prefs, focus, related, peak)
+        profile.apply(p)
     week = (today - timedelta(days=6)).isoformat()
-    selected.sort(key=lambda p: (daily and p['date'] >= week,
+    selected.sort(key=lambda p: (p['pick'].get('feedback')!=-1,daily and p['date'] >= week,
+                                 int(20*p['pick'].get('affinity',0)) if personal else 0,
                                  p['pick']['score'] if p['pick']['score'] is not None else -1,
                                  len(p['pick']['available']), p['date'], p['id']), reverse=True)
     if daily:

@@ -11,6 +11,7 @@ from flask import Blueprint, abort, jsonify, request, send_file
 
 from aslite import db
 from discovery import search_text
+from interests import record
 
 reading = Blueprint('reading', __name__, url_prefix='/api/papers/<int:pid>')
 
@@ -121,6 +122,7 @@ def highlights(pid):
             """, (pid, anchors[0]['page'], json.dumps(anchors, ensure_ascii=False),
                   source, field('translation', 12000), field('comment', 6000)))
             db.note_edited(conn, pid)
+            record(conn,'highlight',pid)
     return jsonify(notes(pid))
 
 
@@ -135,6 +137,8 @@ def edit_highlight(pid, nid):
             abort(409, '批注已在其他页面修改，请复制草稿后刷新')
         if request.json.get('delete') is True:
             conn.execute('DELETE FROM highlights WHERE paper=? AND id=?', (pid, nid))
+            if not conn.execute('SELECT 1 FROM highlights WHERE paper=?',(pid,)).fetchone():
+                record(conn,'highlight',pid,0)
         elif 'comment' in request.json:
             conn.execute('UPDATE highlights SET comment=? WHERE paper=? AND id=?',
                          (field('comment', 6000), pid, nid))

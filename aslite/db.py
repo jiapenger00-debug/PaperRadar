@@ -98,6 +98,18 @@ def init():
                 paper INTEGER PRIMARY KEY REFERENCES papers ON DELETE CASCADE,
                 edited TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS interest_signals(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind TEXT NOT NULL, sample TEXT NOT NULL, amount INTEGER NOT NULL,
+                touched INTEGER NOT NULL, UNIQUE(kind,sample)
+            );
+            INSERT OR IGNORE INTO interest_signals(kind,sample,amount,touched)
+                SELECT 'prior',CAST(p.id AS TEXT),1,CAST(strftime('%s','now') AS INTEGER)
+                FROM papers p LEFT JOIN reading_progress r ON r.paper=p.id
+                WHERE NOT EXISTS(SELECT 1 FROM settings WHERE key='learn_interests')
+                AND (p.read=1 OR r.page>1 OR EXISTS(SELECT 1 FROM highlights WHERE paper=p.id));
+            INSERT OR IGNORE INTO settings VALUES('learn_interests','1');
+            DELETE FROM interest_signals WHERE touched<CAST(strftime('%s','now') AS INTEGER)-15552000;
             CREATE TABLE IF NOT EXISTS note_history(
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 paper INTEGER REFERENCES papers ON DELETE CASCADE,
