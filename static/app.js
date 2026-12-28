@@ -323,7 +323,8 @@ function actions(p) {
   const saved = p.saved ? '取消收藏' : '收藏';
   const file = p.filename ? '打开本地 PDF' : '下载 PDF';
   return `<div class="actions">
-    ${iconButton('save', 'Bookmark', saved, p.saved ? 'bookmarked' : '')}
+    <button type="button" class="icon favorite-star" data-action="save" aria-label="收藏"
+      aria-pressed="${Boolean(p.saved)}" title="${saved}"><span aria-hidden="true">${p.saved ? '★' : '☆'}</span></button>
     ${p.arxiv || p.pdf ? iconButton(isBusy ? 'wait' : p.filename ? 'open' : 'download',
       isBusy ? 'LoaderCircle' : p.filename ? 'BookOpen' : 'Download', isBusy ? '正在下载' : file,
       isBusy ? 'busy' : p.filename ? 'hasfile' : '') : ''}

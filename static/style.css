@@ -185,8 +185,10 @@ h2 { font-size:19px; line-height:1.32; font-weight:650; letter-spacing:-.37px; c
 h2 button { display:-webkit-box; text-align:left; white-space:normal; overflow:hidden; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
 .actions { gap:2px; margin:-4px -7px 0 0; }
 .actions svg { width:18px; height:18px; }
-.bookmarked,.hasfile { color:var(--blue); }
-.bookmarked svg { fill:var(--blue); }
+.hasfile { color:var(--blue); }
+.favorite-star span { font:22px/1 "Segoe UI Symbol",sans-serif; }
+.favorite-star[aria-pressed=true] { color:#8a5900; }
+:root[data-theme=dark] .favorite-star[aria-pressed=true] { color:#f7c66a; }
 .byline { color:#71809a; font-size:13px; margin:7px 0 9px; gap:11px; }
 .byline span { text-overflow:ellipsis; overflow:hidden; white-space:nowrap; }
 time { white-space:nowrap; }
