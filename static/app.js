@@ -227,6 +227,7 @@ function renderHeading() {
     special += '<div class="similarInfo">按已同步的数据排序，缺少数据的文章排在最后。</div>';
   }
   $('#special').innerHTML = special;
+  renderSummaryControls();
 }
 
 const weightNames = {topic:'研究方向', org:'重点机构', saved:'收藏相似', community:'社区热度', influence:'发表与引用', artifacts:'代码或模型'};
@@ -430,7 +431,7 @@ function card(p) {
         ${h(p.pick.reasons.join(' · '))}<br>参与计分 · ${h(p.pick.available.map(k=>k==='interest'?'兴趣画像':weightNames[k]).join('、') || '无')}
         ${p.pick.base!=null?' · 基础分 '+p.pick.base+' → 推荐分 '+p.pick.score:''}</details>
         <div class="feedback">${feedback(p)}</div>` : ''}
-      ${p.summary ? `<p class="excerpt">${h(p.summary)}</p>` : ''}
+      ${p.summary ? summaryExcerpt(p) : ''}
       ${p.shared_terms?.length ? `<div class="shared">${icons('Sparkles')}共同关键词 · ${h(p.shared_terms.join(' / '))}</div>` : ''}
       <div class="foot"><div class="tags">${tags(p)}</div>
       ${p.publication ? '' : `<a class="source" href="${h(link)}" target="_blank" rel="noopener">${h(source)}${icons('ArrowUpRight')}</a>`}</div>
@@ -463,9 +464,110 @@ const visibility = new IntersectionObserver(entries => {
   loadPreviews();
 }, {rootMargin: '180px'});
 
+let autoSummary = radarStorage.get('autoChineseSummary') !== 'off';
+let summaryProblem = '';
+let summaryTimer;
+let summaryWorking = false;
+const visibleSummaries = new Map();
+const chineseSummaries = new Map();
+const failedSummaries = new Set();
+
+function canSummarize(p) {
+  return Boolean(p.summary && (p.arxiv || ['论文','技术报告'].includes(p.kind)));
+}
+
+function cachedSentence(p) {
+  const cached = chineseSummaries.get(p.id);
+  return cached?.source === p.summary && cached.title === p.title ? cached.sentence : '';
+}
+
+function summaryText(sentence) {
+  return `<span class="summary-label">一句话摘要</span>${h(sentence)}`;
+}
+
+function summaryExcerpt(p) {
+  const sentence = cachedSentence(p);
+  if (sentence) return `<p class="excerpt chinese-summary">${summaryText(sentence)}</p>`;
+  return `<p class="excerpt" ${canSummarize(p) ? `data-summary-paper="${p.id}"` : ''}>${h(p.summary)}</p>`;
+}
+
+function renderSummaryControls() {
+  $('#summaryControls')?.remove();
+  if (state.view === 'notes' || !state.results.some(canSummarize)) return;
+  const retry = summaryProblem === 'key'
+    ? `<a href="/settings?section=ai">配置模型</a>`
+    : summaryProblem ? button('retrySummaries','','重试摘要') : '';
+  $('#special').insertAdjacentHTML('beforeend',`<div id="summaryControls" class="summary-controls">
+    <button type="button" data-action="toggleSummaries" aria-pressed="${autoSummary}" class="outline"
+      title="浏览到论文时使用当前模型生成中文摘要">自动中文摘要 · ${autoSummary?'开':'关'}</button>
+    ${autoSummary && retry ? `<span>${summaryProblem==='key'?'配置模型后可生成':'部分摘要未生成'}</span>`+retry : ''}
+  </div>`);
+}
+
+const summaryVisibility = new IntersectionObserver(entries => {
+  for (const {target,isIntersecting} of entries) {
+    const pid = Number(target.dataset.summaryPaper);
+    if (isIntersecting && target.isConnected) visibleSummaries.set(pid,target);
+    else if (visibleSummaries.get(pid) === target) visibleSummaries.delete(pid);
+  }
+  scheduleSummaries();
+});
+
+function scheduleSummaries() {
+  clearTimeout(summaryTimer);
+  if (autoSummary && !document.hidden && !summaryWorking && summaryProblem!=='key') {
+    summaryTimer = setTimeout(fetchSummaries,200);
+  }
+}
+
+async function fetchSummaries() {
+  if (!autoSummary || document.hidden || summaryWorking) return;
+  const batch = state.results.filter(p => visibleSummaries.get(p.id)?.isConnected &&
+    !cachedSentence(p) && !failedSummaries.has(p.id)).slice(0,4);
+  if (!batch.length) return;
+  summaryWorking = true;
+  try {
+    const result = await api('paper-summaries',{ids:batch.map(p=>p.id)});
+    if (!result.configured) summaryProblem = 'key';
+    for (const p of batch) {
+      const sentence = result.items[p.id];
+      if (!sentence) {
+        failedSummaries.add(p.id);
+        if (result.configured) summaryProblem = 'error';
+        continue;
+      }
+      if (chineseSummaries.size>=240) chineseSummaries.delete(chineseSummaries.keys().next().value);
+      chineseSummaries.set(p.id,{title:p.title,source:p.summary,sentence});
+      const node = visibleSummaries.get(p.id);
+      if (node?.isConnected && node.textContent === p.summary) {
+        node.classList.add('chinese-summary');
+        node.innerHTML = summaryText(sentence);
+      }
+    }
+  } catch {
+    summaryProblem = 'error';
+    for (const p of batch) failedSummaries.add(p.id);
+  } finally {
+    summaryWorking = false;
+    renderSummaryControls();
+    scheduleSummaries();
+  }
+}
+
+window.addEventListener('focus', () => {
+  if (summaryProblem==='key') {
+    summaryProblem = '';
+    failedSummaries.clear();
+    scheduleSummaries();
+  }
+});
+document.addEventListener('visibilitychange',scheduleSummaries);
+
 function renderCards() {
   visibility.disconnect();
+  summaryVisibility.disconnect();
   waiting.clear();
+  visibleSummaries.clear();
   const results = $('#results');
   results.className = state.view === 'notes' ? 'notebook' : state.grid ? 'grid' : '';
   results.innerHTML = state.results.map(card).join('') || `<div class="empty">
@@ -482,6 +584,7 @@ function renderCards() {
   }
   const pages = Math.ceil(state.total / 15);
   results.querySelectorAll('.preview img').forEach(image => visibility.observe(image));
+  results.querySelectorAll('[data-summary-paper]').forEach(node => summaryVisibility.observe(node));
   $('#pages').innerHTML = pages > 1 ?
     button('prev', 'ChevronLeft', '上一页', state.page === 0 ? 'disabled' : '') +
     `<span>${state.page + 1} / ${pages}</span>` +
@@ -823,6 +926,22 @@ async function act(action, el, p) {
   const entry = el.closest('[data-highlight]') || $('#entryText');
   const note = entry && p?.excerpts?.find(n => n.id === Number(entry.dataset.highlight));
   switch (action) {
+    case 'toggleSummaries':
+      autoSummary = !autoSummary;
+      radarStorage.set('autoChineseSummary',autoSummary?'on':'off');
+      if (autoSummary) {
+        failedSummaries.clear();
+        summaryProblem = '';
+      }
+      renderSummaryControls();
+      scheduleSummaries();
+      break;
+    case 'retrySummaries':
+      failedSummaries.clear();
+      summaryProblem = '';
+      renderSummaryControls();
+      scheduleSummaries();
+      break;
     case 'menu': document.body.classList.add('menu-open'); break;
     case 'lab': window.open('/lab','_blank','noopener'); break;
     case 'daily': window.location.assign('/daily'); break;

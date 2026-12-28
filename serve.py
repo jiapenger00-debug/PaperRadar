@@ -22,6 +22,7 @@ import picks
 import daily
 from preferences import preferences
 from explore import explore
+from highlights_summary import summaries
 import interests
 from study import study
 from cloud import cloud
@@ -35,6 +36,7 @@ app.register_blueprint(cloud)
 app.register_blueprint(daily.daily)
 app.register_blueprint(preferences)
 app.register_blueprint(explore)
+app.register_blueprint(summaries)
 app.register_blueprint(interests.interests)
 app.config.update(MAX_CONTENT_LENGTH=128 * 1024, TRUSTED_HOSTS=['localhost', '127.0.0.1'])
 db.init()

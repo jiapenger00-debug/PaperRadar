@@ -121,6 +121,8 @@ def run(folder):
     def answer(provider,model,key,system,payload):
         if payload.get('test')=='connection':
             return {'ok':True}
+        if 'papers' in payload:
+            return {pid:'这项研究使用扩散策略控制机器人完成灵巧操作。' for pid in payload['papers']}
         label = payload['sections'][0]
         source = next(iter(payload['sources']))
         return {label:dict(source=source,quote=payload['sources'][source][:80],text='离线示例')}
@@ -188,6 +190,14 @@ def run(folder):
         star.click()
         expect(star).to_have_count(0)
         assert not db.paper(1)['saved']
+        page.click('[data-view=discover]')
+        expect(page.locator('#title')).to_have_text('论文发现')
+        excerpt=page.locator('#results article[data-id="2"] .excerpt')
+        excerpt.scroll_into_view_if_needed()
+        expect(excerpt).to_contain_text('这项研究使用扩散策略控制机器人完成灵巧操作。')
+        expect(excerpt.locator('.summary-label')).to_have_text('一句话摘要')
+        page.click('[data-action=toggleSummaries]')
+        expect(page.locator('[data-action=toggleSummaries]')).to_have_attribute('aria-pressed','false')
         page.click('[data-view=personal]')
         expect(page.locator('#title')).to_have_text('为你推荐')
         expect(page.locator('.why').first).to_contain_text('匹配搜索')
