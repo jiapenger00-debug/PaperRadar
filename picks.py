@@ -96,7 +96,8 @@ def rank(library, selected, focus, daily, personal=False):
             match += weight * min(1, similarity_sum / sqrt(saved_count))
         p['pick']['match'] = match
     week = (today - timedelta(days=6)).isoformat()
-    selected.sort(key=lambda p: (p['pick'].get('feedback')!=-1,daily and p['date'] >= week,
+    selected.sort(key=lambda p: (p['pick'].get('feedback')!=-1,p['pick'].get('search_priority',0),
+                                 daily and p['date'] >= week,
                                  int(20*p['pick']['match']) if personal else 0,
                                  p['pick']['score'] if p['pick']['score'] is not None else -1,
                                  len(p['pick']['available']), p['date'], p['id']), reverse=True)
@@ -111,5 +112,5 @@ def rank(library, selected, focus, daily, personal=False):
             for paper in featured:
                 paper['pick']['reasons'].insert(0,'近期官方报告')
             featured_ids = {p['id'] for p in featured}
-            selected.sort(key=lambda p: p['id'] not in featured_ids)
+            selected.sort(key=lambda p: (not p['pick'].get('search_priority'),p['id'] not in featured_ids))
         del selected[prefs['limit']:]

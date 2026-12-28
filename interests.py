@@ -17,10 +17,17 @@ from similarity import features, tokens
 interests = Blueprint('interests',__name__)
 DAY = 86400
 MAX_ROWS = 1000
-TITLES = dict(search='搜索',dwell='有效阅读',read='标为已读',highlight='高亮',
+TITLES = dict(search='搜索',search_paper='搜索后选阅',dwell='有效阅读',read='标为已读',highlight='高亮',
               prior='历史阅读',vote='感兴趣')
-HALF_LIFE = dict(search=14,dwell=45,read=45,highlight=60,prior=30,vote=90)
-WEIGHTS = dict(search=1.0,dwell=1.4,read=2.0,highlight=2.6,prior=1.1,vote=4.5)
+HALF_LIFE = dict(search=14,search_paper=120,dwell=45,read=45,highlight=60,prior=30,vote=90)
+WEIGHTS = dict(search=1.0,search_paper=7.0,dwell=1.4,read=2.0,highlight=2.6,prior=1.1,vote=4.5)
+
+
+def entities(paper):
+    authors={part.strip().casefold():part.strip() for part in re.split(r'[,;]',paper.get('authors',''))
+             if len(part.strip())>=3 and part.strip().casefold()!='et al.'}
+    orgs={name.strip().casefold():name.strip() for name in paper.get('orgs',[]) if name.strip()}
+    return authors,orgs
 
 
 def record(conn,kind,sample,value=1):
@@ -124,6 +131,8 @@ class Profile:
         self.vectors={}
         self.own=defaultdict(float)
         self.origin={}
+        self.search_papers=[]
+        self.search_ids=set()
         now=int(time.time())
         if not self.enabled and not inspect:
             return
@@ -154,6 +163,10 @@ class Profile:
                     muted=muted,date=datetime.fromtimestamp(row['touched']).strftime('%m-%d %H:%M')))
             if muted:
                 continue
+            if kind=='search_paper':
+                self.search_ids.add(pid)
+                if len(self.search_papers)<24:
+                    self.search_papers.append((lookup[pid],entities(lookup[pid]),weight/WEIGHTS[kind]))
             if inspect:
                 topics=([name for name,pattern in PATTERNS.items() if pattern.search(title)]
                         if query else lookup[pid]['topics'])
@@ -199,6 +212,7 @@ class Profile:
         if not self.enabled or not self.strength or not self.vectors:
             return
         vec=self.vectors[pid]
+        self.apply_search_priority(p,vec)
         # Remove the candidate's own contribution so it cannot recommend itself.
         own=self.own.get(pid,0)/self.pos_length
         shared={w:v*(self.positive[w]-own*v) for w,v in vec.items() if w in self.positive}
@@ -222,11 +236,38 @@ class Profile:
             pick['reasons'].insert(0,'已选择少推荐')
         elif words and positive>.012:
             label=self.origin[words[0][0]]
-            reason={'搜索':'匹配搜索','感兴趣':'与你感兴趣的论文相似','标为已读':'与已读论文相似',
+            reason={'搜索':'匹配搜索','搜索后选阅':'与你搜索后选阅的论文相似','感兴趣':'与你感兴趣的论文相似','标为已读':'与已读论文相似',
                     '高亮':'与高亮过的论文相似','有效阅读':'与你读过的论文相似','历史阅读':'与历史阅读相似'}
             pick['reasons'].insert(0,reason[label]+' · '+' / '.join(w for w,_ in words))
         if penalty>.03:
             pick['reasons'].append('与少推荐内容相似，已降权')
+
+
+    def apply_search_priority(self,p,vector):
+        if not self.search_papers or p['id'] in self.search_ids:
+            return
+        authors,orgs=entities(p)
+        best=0
+        reasons=[]
+        for seed,(seed_authors,seed_orgs),recency in self.search_papers:
+            shared_authors=authors.keys() & seed_authors.keys()
+            shared_orgs=orgs.keys() & seed_orgs.keys()
+            seed_vector=self.vectors[seed['id']]
+            similarity=sum(value*seed_vector.get(term,0) for term,value in vector.items())
+            detail=[]
+            if shared_authors:
+                detail.append('同作者 · '+ '、'.join(authors[k] for k in sorted(shared_authors)[:2]))
+            if shared_orgs:
+                detail.append('同机构 · '+ '、'.join(orgs[k] for k in sorted(shared_orgs)[:2]))
+            if similarity>=.25:
+                detail.append('与「'+seed['title'][:80]+'」内容相近')
+            if detail:
+                relevance=recency*(similarity+.65*bool(shared_authors)+.45*bool(shared_orgs))
+                if relevance>best:
+                    best,reasons=relevance,detail
+        if reasons:
+            p['pick']['search_priority']=round(best,4)
+            p['pick']['reasons'].insert(0,'基于搜索后选阅 · '+' · '.join(reasons))
 
 
 @interests.get('/api/interests')
@@ -256,7 +297,7 @@ def change_profile():
             conn.execute("UPDATE settings SET value=? WHERE key='learn_interests'",('0' if d['paused'] else '1',))
         elif action=='strength' and type(d.get('value')) is int and 0<=d['value']<=75:
             conn.execute("INSERT OR REPLACE INTO settings VALUES('interest_strength',?)",(str(d['value']),))
-        elif action in ('vote','dwell') and type(d.get('pid')) is int and 0<d['pid']<2**63:
+        elif action in ('vote','dwell','search_paper') and type(d.get('pid')) is int and 0<d['pid']<2**63:
             pid=d['pid']
             if not conn.execute('SELECT 1 FROM papers WHERE id=?',(pid,)).fetchone():
                 abort(404,'没有这篇论文')
@@ -265,7 +306,8 @@ def change_profile():
                     abort(400,'请检查反馈')
                 if conn.execute("SELECT value FROM settings WHERE key='learn_interests'").fetchone()[0]=='0':
                     abort(400,'学习已暂停，可在兴趣画像中恢复')
-            record(conn,action,pid,15 if action=='dwell' else d['value'])
+            amount=d['value'] if action=='vote' else 15 if action=='dwell' else 1
+            record(conn,action,pid,amount)
         else:
             abort(400,'请检查操作')
     return jsonify(ok=True)

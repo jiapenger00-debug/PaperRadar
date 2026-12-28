@@ -17,7 +17,7 @@ function renderResults(){
     const links=p.links.slice(0,8).map(x=>`<a target="_blank" rel="noopener noreferrer" href="${h(x.url)}">${h(x.label)} ↗</a>`);
     let domain='';
     try{domain=new URL(p.links[0].url).hostname;}catch{}
-    return `<article><div class="meta"><b>${h(p.kind)}</b> ${h(p.via.map(k=>names[k]).join(' · '))} <span>${h(domain)}</span></div>
+    return `<article ${p.type==='paper'?`data-search-paper="${p.key}"`:''}><div class="meta"><b>${h(p.kind)}</b> ${h(p.via.map(k=>names[k]).join(' · '))} <span>${h(domain)}</span></div>
       <h2><a href="${h(p.links[0].url)}" target="_blank" rel="noopener noreferrer">${h(p.title)}</a></h2>
       <div class="meta">${h(info.filter(Boolean).join(' · '))}</div>
       ${p.summary?'<p>'+h(p.summary)+'</p>':''}
@@ -102,6 +102,8 @@ $('#kinds').onclick=e=>{
 $('#hits').onclick=async e=>{
   const idea=e.target.closest('[data-idea]');
   if(idea){$('#term').value=idea.dataset.idea;return lookup();}
+  const chosen=e.target.closest('a')?.closest('[data-search-paper]');
+  if(chosen&&token)api('explore/'+token+'/select',{key:chosen.dataset.searchPaper}).catch(()=>{});
   const button=e.target.closest('[data-save]');
   if(!button)return;
   const key=button.dataset.save, id=run;

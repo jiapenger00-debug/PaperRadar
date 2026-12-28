@@ -13,7 +13,7 @@ import requests
 from aslite import db
 from discovery import item, search_text
 from search_sources import SOURCES, expand, matches, url
-from interests import remember_search
+from interests import record, remember_search
 
 explore = Blueprint('explore',__name__)
 _pool = ThreadPoolExecutor(max_workers=10,thread_name_prefix='search')
@@ -208,23 +208,31 @@ def progress(token):
     return jsonify(status=status,done=done,items=rows,version=version)
 
 
-@explore.post('/api/explore/<token>/save')
-def save(token):
+@explore.post('/api/explore/<token>/save', defaults={'save':True})
+@explore.post('/api/explore/<token>/select', defaults={'save':False})
+def select_result(token,save):
     key=request.json.get('key') if isinstance(request.json,dict) else None
     with _lock:
         cleanup()
         job=_jobs.get(token)
         if not isinstance(key,str) or not job or key not in job['records']:
             abort(404,'找不到结果，请重新检索')
-        record=job['records'][key].copy()
+        paper=job['records'][key].copy()
+    is_paper=category(paper)=='paper'
+    if not save and (not is_paper or db.setting('learn_interests','1')!='1'):
+        return jsonify(ok=True)
     # Never accept arbitrary metadata, paths or download URLs from a browser.
-    pid=record.pop('_pid',None)
+    pid=paper.pop('_pid',None)
     if pid is None:
-        pid,=db.store([record])
+        pid,=db.store([paper])
     with db.database() as conn:
-        conn.execute('UPDATE papers SET saved=1 WHERE id=?',(pid,))
-    with _lock:
-        job['saved'][key]=pid
+        if save:
+            conn.execute('UPDATE papers SET saved=1 WHERE id=?',(pid,))
+        if is_paper:
+            record(conn,'search_paper',pid)
+    if save:
+        with _lock:
+            job['saved'][key]=pid
     return jsonify(pid=pid)
 
 

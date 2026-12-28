@@ -66,6 +66,31 @@ class SignalsTest(LibraryTest):
         self.assertEqual(picks[0]['id'], popular)
         self.assertFalse(any('收藏相似' in reason for paper in picks for reason in paper['pick']['reasons']))
 
+    def test_search_selection_prioritizes_authors_institutions_and_content(self):
+        today=date.today().isoformat()
+        seed,author,org,content,popular=db.store([
+            item('Tactile robot grasp stabilization','https://example.org/starter',today,'论文',
+                 org='Research Institute',authors='Alex Wang, Sam Lee'),
+            item('Control with sparse observations','https://example.org/author',today,'论文',
+                 authors='Alex Wang'),
+            item('Training efficient visual models','https://example.org/org',today,'论文',
+                 org='Research Institute'),
+            item('Tactile robot grasp stabilization with contact sensing','https://example.org/content',today,'论文'),
+            item('Popular language model','https://example.org/trending',today,'论文',votes=100,citations=100),
+        ])
+        self.post('/api/interests',{'action':'search_paper','pid':seed})
+        top=self.client.get('/api/papers?view=today').json['items']
+        self.assertEqual({p['id'] for p in top[:3]},{author,org,content})
+        reasons={p['id']:' '.join(p['pick']['reasons']) for p in top}
+        self.assertIn('同作者 · Alex Wang',reasons[author])
+        self.assertIn('同机构 · Research Institute',reasons[org])
+        self.assertIn('内容相近',reasons[content])
+        self.assertNotIn('基于搜索后选阅',reasons[popular])
+        self.assertFalse(db.paper(seed)['saved'])
+        self.post('/api/interests',{'action':'clear'})
+        items=self.client.get('/api/papers?view=personal').json['items']
+        self.assertFalse(any(p['pick'].get('search_priority') for p in items))
+
     def test_metrics_merge_and_order(self):
         row = dict(id='2502.05855', title='DexVLA', publishedAt='2025-02-15', upvotes=9,
                    githubStars=78, githubRepo='https://github.com/example/repo')

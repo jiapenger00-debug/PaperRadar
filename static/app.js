@@ -923,6 +923,11 @@ async function addChoice() {
 }
 
 async function act(action, el, p) {
+  if (p && (p.arxiv || ['论文','技术报告'].includes(p.kind)) &&
+      (state.view==='online' || (state.q && state.view!=='notes')) &&
+      (['detail','open','download','link'].includes(action) || (action==='save'&&!p.saved))) {
+    api('interests',{action:'search_paper',pid:p.id}).catch(()=>{});
+  }
   const entry = el.closest('[data-highlight]') || $('#entryText');
   const note = entry && p?.excerpts?.find(n => n.id === Number(entry.dataset.highlight));
   switch (action) {
