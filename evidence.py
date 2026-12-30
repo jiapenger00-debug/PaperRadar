@@ -46,12 +46,12 @@ class Index:
         affiliated = json.loads(db.setting('board_affiliations','{}'))
         for key, board in self.boards.items():
             for row in board['rows']:
-                team, model = row['team'], row['model']
+                team, model = row['team'] or row.get('maker',''), row['model']
                 label = f"{board['title']} #{row['rank']} · {model}"
                 base = dict(track=key, rank=row['rank'], team=team, model=model, date=board['date'],
                             board=board['url'], url=row['url'] or board['url'])
                 direct = dict(base, kind='model', label=label)
-                if row['url']:
+                if row['url'] and model in benchmarks.REPORTS:
                     self.by_url[row['url']].append(direct)
                 for aid in row['papers']:
                     self.by_id[aid].append(direct)
@@ -64,6 +64,8 @@ class Index:
                     continue
                 origin = dict(base, kind='team', label=f"{team} · 榜单团队的其他工作", url=board['url'])
                 self.by_team[team.casefold()].append(origin)
+                for aid in benchmarks.TEAM_PAPERS.get(team, ()):
+                    self.by_id[aid].append(dict(origin, url='https://arxiv.org/html/'+aid, via='原文作者单位'))
                 index = indexes.get(team, {})
                 for aid in index.get('ids',[]):
                     self.by_id[aid].append(dict(origin, url=index['url'], via='机构论文页'))
@@ -86,8 +88,9 @@ class Index:
         if p['kind'] not in ('论文','技术报告'):
             return []
         candidates = list(self.by_id.get(p.get('arxiv'), ()))
-        for url in p['links']:
-            candidates.extend(self.by_url.get(url, ()))
+        if p['kind']=='技术报告':
+            for url in p['links']:
+                candidates.extend(self.by_url.get(url, ()))
         if robotic(p):
             for e in self.by_word.get(first_word(p['title']), ()):
                 if benchmarks.title_match(e['model'], p['title']):
@@ -120,8 +123,9 @@ class Index:
         path = args.get('path','board')
         track = args.get('track') or next(iter(self.boards),'agent')
         model, seed, relation = (args.get(k) for k in ('model','seed','relation'))
+        tiers = dict(model=4, family=3, title=2, team=1)
         if (path not in ('board','reviews','references','lists') or track not in benchmarks.TRACKS
-                or relation not in (None,'','team','direct')):
+                or relation not in (None,'','direct',*tiers)):
             raise ValueError('请选择有效的研究线索和榜单')
         counts = defaultdict(int)
         scores = {}
@@ -135,12 +139,12 @@ class Index:
             for e in events:
                 kind = e['kind']
                 if 'track' in e:
-                    counts[e['track'],e['model']] += 1
+                    counts[e['track'],e['model'],kind] += 1
                     if path!='board' or e['track']!=track or (model and model!=e['model']):
                         continue
-                    if relation and (kind=='team') != (relation=='team'):
+                    if relation and not (kind==relation or (relation=='direct' and kind in ('model','family'))):
                         continue
-                    tier = dict(model=4, family=3, title=2, team=1)[kind]
+                    tier = tiers[kind]
                     scores[pid] = max(scores.get(pid,()), (tier, -e['rank'], refs))
                 elif kind=='reference':
                     counts[e['seed']] += 1
@@ -150,8 +154,12 @@ class Index:
                     scores[pid] = (e['quality'],)
                 elif kind=='list' and path=='lists' and (not args.get('catalog') or e['repo']==args['catalog']):
                     scores[pid] = (lists,refs)
-        boards = {k:dict(b, stale=_age(b['date'])>90,
-                         rows=[dict(r, count=counts[k,r['model']]) for r in b['rows']])
+        def describe(key, row):
+            matches = {kind:counts[key,row['model'],kind] for kind in tiers}
+            return dict(row, count=sum(matches.values()), matches=matches)
+
+        boards = {k:dict(b, stale=not 0 <= _age(b['date']) <= 90,
+                         rows=[describe(k,r) for r in b['rows']])
                   for k,b in self.boards.items()}
         reviews = [dict({k:v for k,v in r.items() if k!='refs'}, count=counts[r['arxiv']],
                          identified=len(set(r['refs']))) for r in self.reviews]

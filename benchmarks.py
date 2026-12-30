@@ -15,9 +15,9 @@ from discovery import from_arxiv, item
 DOJO = 'https://robodojo-benchmark.com/data/leaderboard.generated.json'
 TWIN = 'https://robotwin-platform.github.io/data/robotwin_leaderboard.json'
 TRACKS = {
-    'agent': ('RoboDojo · Agent', 'Score（不含 Open）', 'https://robodojo-benchmark.com/leaderboard?bench=sim'),
-    'sim': ('RoboDojo · 仿真', '平均 Score', 'https://robodojo-benchmark.com/leaderboard?bench=sim'),
-    'real': ('RoboDojo · 真机', '平均 Score', 'https://robodojo-benchmark.com/leaderboard?bench=realworld'),
+    'agent': ('RoboDojo · Agent', '得分（不含 Open）', 'https://robodojo-benchmark.com/leaderboard?mountain=agent#agent'),
+    'sim': ('RoboDojo · 仿真', '平均得分', 'https://robodojo-benchmark.com/leaderboard?mountain=sim'),
+    'real': ('RoboDojo · 真机', '按平均得分排序', 'https://robodojo-benchmark.com/leaderboard?mountain=realworld'),
     'twin': ('RoboTwin 2.0 · 联合训练', '简单与随机场景平均成功率', 'https://robotwin-platform.github.io/leaderboard'),
 }
 TOP = 10
@@ -26,6 +26,7 @@ TOP = 10
 GUIDES = {
     'Galbot-RUA': ('https://linhxkkkk.github.io/galbot-rua-blog/', (), ()),
     'HERON-WorldRUA': ('https://arxiv.org/abs/2612.29099', (), ('2612.29099',)),
+    'KnowinAgent-Uni Lite': ('https://arxiv.org/html/2612.01893v2', ('2612.01893',), ()),
     'SOLVE-Base': ('https://serenos.github.io/solve-website/', (), ('2611.34750',)),
     'ActBridge v1.0': ('https://arxiv.org/abs/2612.44558', (), ('2612.44558',)),
     'WALL-OSS-1.0-lite': ('https://x2robot.com/en/blog/wall-oss-1', (), ('2605.30877','2509.11766')),
@@ -46,6 +47,7 @@ GUIDES = {
     'PrismWAM*': ('https://arxiv.org/abs/2610.26564', (), ('2610.26564',)),
     'PICA-WAM': ('https://arxiv.org/abs/2610.26813', ('2610.26813',), ()),
     'CloudRobo-WM': ('https://github.com/Barry-Liang/CloudRobo-WM', (), ()),
+    'CloudRobo-WM-Preview': ('https://github.com/Barry-Liang/CloudRobo-WM', (), ()),
     'Motubrain 2.0': ('https://www.motubrain.cn/en/blog/motubrain-2/', (), ('2611.28732',)),
     'WorldScape Policy 2.5-Preview': ('https://huggingface.co/manifoldai-research/WorldScape-Policy-2-5', (), ()),
     'EffectWAM-Preview': ('https://huggingface.co/haocui/xx-wam-mem-0.5-preview', (), ('2611.32053',)),
@@ -67,6 +69,13 @@ REPORTS = {
     'Noe-0-Preview': ('Noe-0 Research Preview', 'Noematrix', '', '机器人世界模型与动作模型的研究预览，涵盖真实场景数据采集和训练。', ''),
 }
 REPORT_URLS = frozenset(entry[-1] for entry in REPORTS.values() if entry[-1])
+# Evaluator submissions have no company in the source. Show the project/author group
+# separately, using only the project or paper referenced in GUIDES.
+MAKERS = {'Pi-05':'Physical Intelligence', 'GROOT-N1.7':'NVIDIA', 'Xiaomi-Robotics-0':'Xiaomi Robotics',
+          'GalaxeaVLA (G0)':'Galaxea Team', 'InternVLA-A1':'Shanghai AI Lab',
+          'X-VLA':'Tsinghua AIR & Shanghai AI Lab'}
+# Author affiliations in the papers, independent of model/version identity.
+TEAM_PAPERS = {'Riemann Dynamics': ('2612.28879','2608.27033')}
 # Never construct a network address from an arbitrary team name.
 PROFILES = {'GALBOT': 'Galbot', 'GigaAI': 'open-gigaai', 'DeepCybo': 'DeepCybo',
             'Shanghai AI Lab': 'InternRobotics'}
@@ -88,7 +97,8 @@ def _name(value):
 def _entry(model, team, score, sr=None):
     model = _name(model)
     url, papers, family = GUIDES.get(model, ('', (), ()))
-    return dict(model=model, team='' if team in (None, '', 'RoboDojo Team', 'RoboTwin Team') else _name(team),
+    team = '' if team in (None, '', 'RoboDojo Team', 'RoboTwin Team') else _name(team)
+    return dict(model=model, team=team, maker='' if team else MAKERS.get(model,''),
                 score=_number(score), sr=_number(sr) if sr is not None else None,
                 url=url, papers=list(papers), family=list(family), reported=False)
 
@@ -140,7 +150,8 @@ def parse_twin(data):
                 continue
             entry['url'] = entry['url'] or link
             match = re.fullmatch(r'/(?:abs|pdf|html)/(\d{4}\.\d{4,5})(?:v\d+)?(?:\.pdf)?', parts.path)
-            if match and parts.hostname == 'arxiv.org' and match[1] not in entry['papers']:
+            if (match and parts.hostname == 'arxiv.org' and match[1] not in entry['papers']
+                    and match[1] not in entry['family']):
                 entry['papers'].append(match[1])
         entries.append(entry)
     return dict(date=stamp.isoformat(), tracks={'twin': _finish(entries)})
@@ -206,7 +217,8 @@ def entries():
 
 
 def teams():
-    return list(dict.fromkeys(r['team'] for r in sorted(entries(), key=lambda r: r['rank']) if r['team']))
+    names = (r['team'] or r.get('maker') for r in sorted(entries(), key=lambda r: r['rank']))
+    return list(dict.fromkeys(n for n in names if n))
 
 
 def affiliated_works(names):
@@ -287,6 +299,7 @@ def works():
             yield report
             published.add(name)
     for team in teams():
+        ids.extend(TEAM_PAPERS.get(team, ()))
         ids.extend(affiliations.get(team, []))
         ids.extend(indexes.get(team, {}).get('ids', []))
     yield from hydrate(ids)

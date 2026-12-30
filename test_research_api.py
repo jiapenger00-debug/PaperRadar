@@ -45,10 +45,14 @@ class ResearchAPI(LibraryTest):
         self.assertEqual([p['id'] for p in data['items']],[1,2,3])
         first=data['research']['boards']['agent']['rows'][0]
         self.assertEqual((first['model'],first['count']),('BlueAgent2',3))
+        self.assertEqual(first['matches'],dict(model=1,family=1,team=1,title=0))
         self.assertEqual(data['items'][2]['evidence'][0]['kind'],'team')
         self.assertEqual(self.client.get(self.path+'&track=real').json['total'],0)
         self.assertEqual(self.client.get(self.path+'&path=board&relation=team').json['total'],1)
         self.assertEqual(self.client.get(self.path+'&path=board&relation=direct').json['total'],2)
+        for relation,n in [('model',1),('family',2)]:
+            result=self.client.get(self.path+'&path=board&relation='+relation).json
+            self.assertEqual([r['id'] for r in result['items']],[n])
         self.assertEqual(self.client.get(self.path+'&path=nope').status_code,400)
         self.assertEqual(self.client.get(self.path+'&track=invalid').status_code,400)
 

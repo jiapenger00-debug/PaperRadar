@@ -334,8 +334,8 @@ function renderFilters() {
 }
 
 function modelNames(text) {
-  return text.replace(/\$(?:\\pi|π)_\{?(\d+(?:\.\d+)?)\}?\$/g, (_, n) =>
-    'π' + n.replace(/\d/g, d => '₀₁₂₃₄₅₆₇₈₉'[d]));
+  return text.replace(/\$(?:\\pi|π)(\^\{?\*\}?)?_\{?(\d+(?:\.\d+)?)\}?\$/g, (_, star, n) =>
+    'π' + (star?'*':'') + n.replace(/\d/g, d => '₀₁₂₃₄₅₆₇₈₉'[d]));
 }
 
 function tags(p) {

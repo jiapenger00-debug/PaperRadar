@@ -1,7 +1,15 @@
 'use strict';
 
 const researchPaths = {board:'评测榜单',reviews:'前沿综述',references:'综述引用',lists:'GitHub 清单'};
+const relations = {model:'本方案',family:'同系列',title:'标题匹配',team:'团队其他工作'};
 let boardExpanded = false;
+
+function matchSummary(row) {
+  const parts = Object.keys(relations).filter(k=>row.matches[k])
+    .map(k=>relations[k]+' '+row.matches[k]+' 篇');
+  if (!row.matches.model) parts.unshift('尚未核实本方案的原文');
+  return parts.join(' · ');
+}
 
 function externalResearchLink(url,label) {
   if (!url || !/^https:\/\//i.test(url)) return '';
@@ -31,19 +39,19 @@ function researchHeading() {
         <select data-field="track" aria-label="榜单赛道">${trackOptions}</select>
         <span>${h(board.metric)} · ${h(board.date)}${board.stale?' · 快照已过期，暂停加分':''}</span>
         ${externalResearchLink(board.url,'原榜单')}</div>
-      <div class="board-labels" aria-hidden="true"><span>排名</span><span>方案 / 提交团队</span><span>${track==='twin'?'平均成功率':'得分'}</span>
+      <div class="board-labels" aria-hidden="true"><span>排名</span><span>方案 / 团队</span><span>${track==='twin'?'平均成功率':'得分'}</span>
         <span>关联文献</span><span>资料</span></div>
       ${rows.map(row=>`<div class="board-row" data-selected="${row.model===model}">
         <b class="board-rank">${row.rank}</b>
         <button class="board-model" data-action="chooseModel" data-model="${h(row.model)}" aria-pressed="${model===row.model}">
-          <strong>${h(row.model)}</strong><span>${h(row.team||'评测方提交')}${row.reported?' · 自报成绩':''}</span>
+          <strong>${h(row.model)}</strong><span>${h(row.team||(row.maker?row.maker+' · 评测方提交':'评测方提交'))}${row.reported?' · 自报成绩':''}</span>
         </button>
         <div class="board-score" aria-label="${h(board.metric)} ${row.score}">
           <div><i style="width:${Number(row.score)}%"></i></div>
           <b>${row.score.toFixed(2)}${track==='twin'?'%':''}</b>
           ${row.sr==null?'':`<small>成功率 ${row.sr.toFixed(2)}%</small>`}
         </div>
-        <button class="board-count" data-action="chooseModel" data-model="${h(row.model)}" aria-label="筛选 ${h(row.model)} 关联文献">
+        <button class="board-count" data-action="chooseModel" data-model="${h(row.model)}" title="${h(matchSummary(row))}" aria-label="筛选 ${h(row.model)} 关联文献">
           ${row.count?row.count+' 篇':'待核对'}${icons('ChevronRight')}</button>
         <div class="board-out">${externalResearchLink(row.url,'资料')}
         ${button('searchModel','Search','',`data-model="${h(row.model)}" aria-label="多源搜索 ${h(row.model)}" title="多源搜索 ${h(row.model)}"`)}</div>
@@ -54,10 +62,10 @@ function researchHeading() {
         ${selected?button('chooseModel','X',selected.model,'data-model="" class="outline chosen"'):'<strong>关联文献</strong>'}
         <select data-field="relation" aria-label="关联类型">
           <option value="">全部关联</option>
-          <option value="direct" ${relation==='direct'?'selected':''}>方案与同系列资料</option>
-          <option value="team" ${relation==='team'?'selected':''}>团队其他工作</option>
+          ${Object.entries(relations).map(([key,name])=>
+            `<option value="${key}" ${relation===key?'selected':''}>${name}</option>`).join('')}
         </select>
-        <span>点击方案筛选 · 团队作品不代表该方案的评测结果</span>
+        <span>${selected?h(matchSummary(selected)):'点击方案筛选 · 团队作品不代表该方案的评测结果'}</span>
       </div>`;
   } else if (path==='references' && reviews.length) {
     const chosen = reviews.find(s=>s.arxiv===seed);
@@ -104,11 +112,12 @@ function researchLine(p) {
   const details=state.view==='research';
   const refs=events.filter(e=>e.kind==='reference');
   const groups=events.filter(e=>e.kind==='list');
-  const board=events.find(e=>e.track && (!details || e.track===state.research.track)
-    && (!state.filters.model || e.model===state.filters.model));
+  const board=events.find(e=>e.track && (!details || state.research.path!=='board' ||
+    (e.track===state.research.track && (!state.filters.model || e.model===state.filters.model)
+      && (!state.filters.relation || e.kind===state.filters.relation))));
   const review=details && state.research.reviews.find(r=>r.arxiv===p.arxiv);
   const labels=[];
-  if (board) labels.push(board.label);
+  if (board) labels.push(board.label + (board.kind==='model'?' · 本方案':''));
   if (refs.length) labels.push(`${refs.length} 篇综述引用`);
   if (groups.length && (details || groups.length>1)) labels.push(`${groups.length} 份清单收录`);
   if (review) labels.unshift(`${review.source} · 识别到 ${review.identified} 个文献编号`+

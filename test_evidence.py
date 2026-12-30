@@ -72,6 +72,48 @@ class Evidence(LibraryTest):
         self.assertNotIn(best,[r['id'] for r in daily.candidates()])
         self.assertNotIn(best,[r['id'] for r in self.client.get('/api/papers?view=personal').json['items']])
 
+    def test_shared_project_url_cannot_upgrade_a_related_version(self):
+        import evidence
+        board=json.loads(db.setting('board_dojo'))
+        entry=board['tracks']['agent'][0]
+        entry['url']='https://arxiv.org/abs/2610.10002'
+        db.set_value('board_dojo',json.dumps(board))
+        pid=self.add('2610.10002')
+        self.assertEqual(evidence.Index().links(db.paper(pid))[0]['kind'],'family')
+        entry['url']='https://example.org/other-project'
+        db.set_value('board_dojo',json.dumps(board))
+        other=item('Robotic control','https://arxiv.org/abs/2610.10007',self.today,'论文',arxiv='2610.10007')
+        other['links'][entry['url']]='项目'
+        pid,=db.store([other])
+        self.assertEqual(evidence.Index().links(db.paper(pid)),[])
+
+    def test_known_company_is_visibly_separate_from_the_evaluator(self):
+        import evidence
+        data=dojo()
+        data['realworld'][0].update(model='Pi-05')
+        snap=benchmarks.parse_dojo(data)
+        db.set_value('board_dojo',json.dumps(snap))
+        entry=snap['tracks']['real'][1]
+        self.assertEqual((entry['team'],entry['maker']),('','Physical Intelligence'))
+        pid=self.add('2610.10011',org='Physical Intelligence')
+        link=evidence.Index().links(db.paper(pid))[0]
+        self.assertEqual((link['kind'],link['team']),('team','Physical Intelligence'))
+        self.assertIn('Physical Intelligence',benchmarks.teams())
+        self.assertNotIn('RoboDojo Team',benchmarks.teams())
+
+    def test_company_references_are_verifiable_and_not_exact_board_links(self):
+        import evidence
+        snap=benchmarks.parse_dojo(dojo())
+        snap['tracks']['agent'][0].update(team='Riemann Dynamics',model='Riemann-RUA')
+        db.set_value('board_dojo',json.dumps(snap))
+        pid=self.add('2612.28879')
+        event=evidence.Index().links(db.paper(pid))[0]
+        self.assertEqual(event['kind'],'team')
+        self.assertIn('2612.28879',event['url'])
+        with patch('benchmarks.hydrate',return_value=[]) as hydrate:
+            list(benchmarks.works())
+            self.assertIn('2612.28879',hydrate.call_args.args[0])
+
     def test_legacy_preferences_zero_weight_topic_and_stale_snapshots(self):
         self.add('2610.10001')
         self.add('2610.10003')
