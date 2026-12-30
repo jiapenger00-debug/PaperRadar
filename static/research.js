@@ -1,0 +1,148 @@
+'use strict';
+
+const researchPaths = {board:'评测榜单',reviews:'前沿综述',references:'综述引用',lists:'GitHub 清单'};
+let boardExpanded = false;
+
+function externalResearchLink(url,label) {
+  if (!url || !/^https:\/\//i.test(url)) return '';
+  return `<a href="${h(url)}" target="_blank" rel="noopener noreferrer">${h(label)}${icons('ArrowUpRight')}</a>`;
+}
+
+function researchHeading() {
+  const {boards,track,reviews,path} = state.research;
+  const {model,relation,seed,catalog} = state.filters;
+  const board = boards[track];
+  const tabs = Object.entries(researchPaths).map(([key,name]) =>
+    button('researchPath','',name,`data-path="${key}" aria-pressed="${path===key}"`)).join('');
+  const errors=state.info.sources.filter(s=>s.error && researchSource(s.name));
+  let panel = `<div class="research-nav"><div role="group" aria-label="线索来源">${tabs}</div>
+      ${button('syncResearch','RefreshCw','更新线索',`class="outline" ${state.info.progress.running?'disabled':''}`)}</div>`;
+  if (errors.length) {
+    panel += `<button class="research-error" data-action="settings">${icons('CircleAlert')}${errors.length} 个来源更新异常，查看同步详情</button>`;
+  }
+  if (path==='board' && board) {
+    const expanded = boardExpanded;
+    const rows = expanded ? board.rows : board.rows.slice(0,3);
+    const trackOptions = Object.entries(boards).map(([k,b]) =>
+      `<option value="${h(k)}" ${track===k?'selected':''}>${h(b.title)}</option>`).join('');
+    const selected = board.rows.find(r=>r.model===model);
+    panel+=`<section class="research-board" aria-label="模型排行">
+      <div class="research-toolbar">
+        <select data-field="track" aria-label="榜单赛道">${trackOptions}</select>
+        <span>${h(board.metric)} · ${h(board.date)}${board.stale?' · 快照已过期，暂停加分':''}</span>
+        ${externalResearchLink(board.url,'原榜单')}</div>
+      <div class="board-labels" aria-hidden="true"><span>排名</span><span>方案 / 提交团队</span><span>${track==='twin'?'平均成功率':'得分'}</span>
+        <span>关联文献</span><span>资料</span></div>
+      ${rows.map(row=>`<div class="board-row" data-selected="${row.model===model}">
+        <b class="board-rank">${row.rank}</b>
+        <button class="board-model" data-action="chooseModel" data-model="${h(row.model)}" aria-pressed="${model===row.model}">
+          <strong>${h(row.model)}</strong><span>${h(row.team||'评测方提交')}${row.reported?' · 自报成绩':''}</span>
+        </button>
+        <div class="board-score" aria-label="${h(board.metric)} ${row.score}">
+          <div><i style="width:${Number(row.score)}%"></i></div>
+          <b>${row.score.toFixed(2)}${track==='twin'?'%':''}</b>
+          ${row.sr==null?'':`<small>成功率 ${row.sr.toFixed(2)}%</small>`}
+        </div>
+        <button class="board-count" data-action="chooseModel" data-model="${h(row.model)}" aria-label="筛选 ${h(row.model)} 关联文献">
+          ${row.count?row.count+' 篇':'待核对'}${icons('ChevronRight')}</button>
+        <div class="board-out">${externalResearchLink(row.url,'资料')}
+        ${button('searchModel','Search','',`data-model="${h(row.model)}" aria-label="多源搜索 ${h(row.model)}" title="多源搜索 ${h(row.model)}"`)}</div>
+      </div>`).join('')}
+      ${board.rows.length>3?button('expandBoard','ChevronDown', expanded?'收起榜单':'查看前 '+board.rows.length+' 名',
+          `aria-expanded="${expanded}" class="board-more"`):''}</section>
+      <div class="research-toolbar board-filter">
+        ${selected?button('chooseModel','X',selected.model,'data-model="" class="outline chosen"'):'<strong>关联文献</strong>'}
+        <select data-field="relation" aria-label="关联类型">
+          <option value="">全部关联</option>
+          <option value="direct" ${relation==='direct'?'selected':''}>方案与同系列资料</option>
+          <option value="team" ${relation==='team'?'selected':''}>团队其他工作</option>
+        </select>
+        <span>点击方案筛选 · 团队作品不代表该方案的评测结果</span>
+      </div>`;
+  } else if (path==='references' && reviews.length) {
+    const chosen = reviews.find(s=>s.arxiv===seed);
+    panel += `<div class="research-toolbar research-source">
+      <select data-field="seed" aria-label="来源综述"><option value="">全部综述 · 共同引用优先</option>
+        ${reviews.map(r=>`<option value="${h(r.arxiv)}" ${seed===r.arxiv?'selected':''}>${h(r.title)}</option>`).join('')}
+      </select>
+      ${chosen?`<span>${chosen.count} 篇已关联 / ${chosen.identified} 个可核对编号</span>
+        ${externalResearchLink('https://arxiv.org/abs/'+chosen.arxiv,'读原综述')}`:
+        '<span>按引用该工作的不同综述数量排序，只列出已收录且方向相关的文献。</span>'}
+    </div>`;
+  } else if (path==='lists') {
+    const catalogs = state.info.catalogs;
+    panel += `<div class="research-toolbar research-source"><select aria-label="论文清单" data-field="catalog">
+      <option value="">全部 GitHub 清单</option>${Object.entries(catalogs).map(([k,label]) =>
+        `<option value="${h(k)}" ${catalog===k?'selected':''}>${h(label)}</option>`).join('')}</select>
+      <span>优先显示被多份清单收录的论文</span>
+      ${catalogs[catalog]?externalResearchLink('https://github.com/'+catalog,'查看清单'):''}
+      ${button('syncClassics','RefreshCw','更新全部清单',`class="outline" ${state.info.progress.running?'disabled':''}`)}</div>`;
+  } else if (path==='reviews' && reviews.length) {
+    panel += '<p class="research-copy">从近一年综述中综合时效、引用、社区热度与研究方向选取，点击「查看引用」继续追溯原始论文。</p>';
+  }
+  return panel;
+}
+
+function researchSource(name) {
+  return /^(RoboDojo|RoboTwin|榜单团队 · |OpenAlex · 榜单机构|综述 · |arXiv · (前沿综述|新上榜模型|榜单关联论文|综述引用论文|经典论文)|GitHub · (Agentic|Embodied))/.test(name);
+}
+
+function evidenceLinks(p) {
+  const events=p.evidence||[];
+  return `<div class="evidence-links">${events.map(e=>{
+    let label=e.label;
+    if(e.kind==='review') label='查看综述原文';
+    if(e.kind==='team') label+=` · ${e.model} · ${e.via||'作者单位'}`;
+    return `<div>${externalResearchLink(e.url,label)}
+      ${e.board && e.url!==e.board?externalResearchLink(e.board,'榜单'):''}</div>`;
+  }).join('')}</div>`;
+}
+
+function researchLine(p) {
+  const events=p.evidence||[];
+  if (!events.length) return '';
+  const details=state.view==='research';
+  const refs=events.filter(e=>e.kind==='reference');
+  const groups=events.filter(e=>e.kind==='list');
+  const board=events.find(e=>e.track && (!details || e.track===state.research.track)
+    && (!state.filters.model || e.model===state.filters.model));
+  const review=details && state.research.reviews.find(r=>r.arxiv===p.arxiv);
+  const labels=[];
+  if (board) labels.push(board.label);
+  if (refs.length) labels.push(`${refs.length} 篇综述引用`);
+  if (groups.length && (details || groups.length>1)) labels.push(`${groups.length} 份清单收录`);
+  if (review) labels.unshift(`${review.source} · 识别到 ${review.identified} 个文献编号`+
+    (review.citations==null?'':` · OpenAlex 被引 ${review.citations} 次`));
+  if (!details && (p.pick || !labels.length)) return '';
+  return `<div class="research-line">
+    ${labels.length?`<details><summary>${icons('Link2')}${h(labels.join(' · '))}</summary>${evidenceLinks(p)}</details>`:''}
+    ${review?button('seeReferences','ArrowRight',`查看引用 · ${review.count} 篇`,`data-seed="${h(review.arxiv)}"`):''}
+  </div>`;
+}
+
+function researchEmpty() {
+  const {path, boards, track, reviews}=state.research;
+  const model=boards[track]?.rows.find(r=>r.model===state.filters.model);
+  if ((path==='board' && !boards[track]) || (['reviews','references'].includes(path) && !reviews.length)) {
+    return '<div class="empty research-empty">'+icons('Layers')+
+      '<strong>'+(state.info.progress.running?'正在更新研究线索':'尚未收录这类研究线索')+
+      '</strong><p>点击上方「更新线索」，也可以等待每日同步。</p></div>';
+  }
+  if(model && !model.count) return `<div class="empty research-empty">
+    <strong>文库里还没有可核对的关联文献</strong>
+    ${externalResearchLink(model.url,'查看方案资料')}
+    ${button('searchModel','Globe','多源搜索 '+model.model,`data-model="${h(model.model)}"`)}</div>`;
+  return '';
+}
+
+async function changeResearch(path,seed='') {
+  const track=state.research.track;
+  resetFilters();
+  state.scope='local';
+  state.filters.path=path;
+  state.filters.track=track;
+  if (seed) state.filters.seed=seed;
+  state.sort='rank';
+  await firstPage();
+  if(seed) window.scrollTo(0,0);
+}

@@ -11,6 +11,7 @@ const popup = $('#popup');
 const views = {
   today: ['Sparkles', '今日精选'],
   personal: ['ScanSearch', '为你推荐'],
+  research: ['Layers', '研究线索'],
   focus: ['Radar', '重点发布'], notes: ['NotebookPen', '我的笔记'],
   classics: ['BookMarked', '经典论文'],
   discover: ['Compass', '论文发现'], orgs: ['Building2', '机构追踪'], reports: ['Newspaper', '研究简报'],
@@ -19,6 +20,7 @@ const views = {
 };
 const sorts = {rank: '综合排序', latest: '最新发表', oldest: '最早发表', added: '最近收录'};
 function sortOptions() {
+  if (state.view === 'research') return {rank:'线索优先',latest:'最新发表',citations:'引用次数',similar:'与收藏相似'};
   if (state.view === 'personal') return {rank:'兴趣匹配',latest:'最新发表',citations:'引用次数'};
   if (state.view === 'today') return {rank: '智能推荐', latest: '最新发表', votes: 'HF 点赞', citations: '引用次数'};
   if (state.view === 'notes') return {rank: '最近编辑', latest: '最新发表', oldest: '最早发表'};
@@ -89,6 +91,7 @@ function renderNav() {
     <button data-action="explore">${icons('Globe')}多源搜索</button>
     ${nav('today')}
     ${nav('personal')}
+    ${nav('research')}
     <button data-action="daily">${icons('CalendarDays')}每日论文学习</button>
     ${['focus', 'classics', 'orgs', 'reports'].map(nav).join('')}
     <div class="rule"></div>
@@ -116,8 +119,9 @@ function renderStatus(progress) {
       last ? `<i class="dot"></i>上次同步 ${last.slice(5, 16).replace('T', ' ')}` : '尚未同步';
   $('#sync-state').title = running ? (progress.active || []).join('、') : progress.fallback || '同步设置';
   $('#sync').disabled = running;
-  const catalogButton = $('[data-action=syncClassics]');
-  if (catalogButton) catalogButton.disabled = running;
+  for (const button of document.querySelectorAll('[data-action=syncClassics],[data-action=syncResearch]')) {
+    button.disabled = running;
+  }
   $('#sync').dataset.count = progress.done + '/' + progress.total;
   $('#sync').innerHTML = icons('RefreshCw') + `<span>${running ? '同步中' : '立即同步'}</span>`;
   $('#sync').title = running ? label : '立即同步';
@@ -139,7 +143,7 @@ async function pollSync() {
   if (status.running) return renderStatus(status);
   await refresh();
   if (modal.open && modal.dataset.mode === 'settings') settings();
-  const failed = state.info.sources.filter(s => s.error && (!status.classics_only ||
+  const failed = state.info.sources.filter(s => s.error && (status.research_only ? researchSource(s.name) : !status.classics_only ||
     s.name.startsWith('GitHub · ') || s.name === 'arXiv · 经典论文')).length;
   toast(status.error || (failed ? `同步结束，${failed} 个来源异常，请查看同步设置` :
     status.fallback || `同步完成，用时 ${status.elapsed} 秒`));
@@ -154,9 +158,10 @@ function renderHeading() {
   $('#scope').innerHTML = (state.scope === 'online' ? 'arXiv' : '本地') + icons('ChevronDown');
   $('#query').placeholder = state.scope === 'online' ? '输入英文关键词或 arXiv ID，回车联网检索' : '搜索标题、作者、关键词或 arXiv ID';
   if (state.view === 'notes' && state.scope === 'local') $('#query').placeholder = '搜索论文标题、笔记、原文、译文或批注';
+  if (state.view === 'research' && state.scope === 'local') $('#query').placeholder = '在当前线索中搜索模型、团队或论文';
   $('#sort').innerHTML = icons('ArrowUpDown') + sortOptions()[state.sort] + icons('ChevronDown');
   $('.switch').hidden = state.view === 'notes';
-  $('#filter').classList.toggle('chosen', Object.values(state.filters).some(Boolean) || !$('#filters').hidden);
+  $('#filter').classList.toggle('chosen', Object.keys(defaultFilters()).some(k=>state.filters[k]) || !$('#filters').hidden);
   for (const mode of ['grid', 'list']) {
     $('[data-action=' + mode + ']').classList.toggle('selected', state.grid === (mode === 'grid'));
   }
@@ -167,7 +172,9 @@ function renderHeading() {
   if (state.view === 'today') {
     special = `<div class="strip"><span>优先近 7 天未读新作，不足时补充近 30 天 · 保留至多 2 篇近 14 天的重点机构官方报告</span></div>`;
   }
-  if (state.view === 'focus') {
+  if (state.view === 'research' && state.research) {
+    special = researchHeading();
+  } else if (state.view === 'focus') {
     const {org, days, start, end} = state.filters;
     const ranges = [['7', '近 7 天'], ['30', '近 30 天'], ['90', '近 90 天'], ['0', '全部日期']];
     special = `<div class="strip">
@@ -452,10 +459,12 @@ function card(p) {
         <a href="${h(link)}" target="_blank" rel="noopener">${h(source)}${icons('ArrowUpRight')}</a><time>${h(stamp)}</time></div>`
         : `<div class="byline"><span>${h(authors)}</span><time>${h(stamp)}</time></div>`}
       ${metrics(p)}
+      ${researchLine(p)}
       ${p.pick ? `<details class="why"><summary>${p.pick.score === null ? '数据不足' : '推荐 ' + p.pick.score + ' 分'} · ${h(p.pick.reasons.slice(0,2).join(' · ') || '暂无匹配信号')}</summary>
         ${h(p.pick.reasons.join(' · '))}<br>参与计分 · ${h(p.pick.available.map(k=>k==='interest'?'兴趣画像':weightNames[k]).join('、') || '无')}
         ${p.pick.evidenceBonus!=null?' · 线索加分 +'+p.pick.evidenceBonus:''}
-        ${p.pick.base!=null?' · 基础分 '+p.pick.base+' → 推荐分 '+p.pick.score:''}</details>
+        ${p.pick.base!=null?' · 基础分 '+p.pick.base+' → 推荐分 '+p.pick.score:''}
+        ${p.evidence?.length ? evidenceLinks(p) : ''}</details>
         <div class="feedback">${feedback(p)}</div>` : ''}
       ${p.summary ? summaryExcerpt(p) : ''}
       ${p.shared_terms?.length ? `<div class="shared">${icons('Sparkles')}共同关键词 · ${h(p.shared_terms.join(' / '))}</div>` : ''}
@@ -601,7 +610,9 @@ function renderCards() {
     ${state.q || state.topic || Object.values(state.filters).some(Boolean)
       ? button('clear', 'RotateCw', '清除筛选与搜索')
       : state.view === 'discover' ? button('sync', 'RefreshCw', '同步论文') : button('discover', 'Compass', '去发现论文')}</div>`;
-  if (!state.results.length && state.view === 'focus' && !state.orgs.length) {
+  if (!state.results.length && state.view === 'research') {
+    results.innerHTML = researchEmpty() || results.innerHTML;
+  } else if (!state.results.length && state.view === 'focus' && !state.orgs.length) {
     results.innerHTML = `<div class="empty">${icons('Radar')}<strong>选择想优先查看的机构</strong>
       ${button('chooseFocus', 'Settings2', '选择机构')}${button('orgManager', 'Building2', '管理追踪')}</div>`;
   } else if (state.view === 'notes' && !state.info.counts.notes) {
@@ -633,6 +644,7 @@ async function refresh(withState = true) {
   }
   if (token !== seq) return;
   state.info = info;
+  state.research = data.research;
   state.orgs = data.orgs;
   state.total = data.total;
   state.results = data.items;
@@ -643,7 +655,7 @@ async function refresh(withState = true) {
   renderNav();
   renderHeading();
   if (withState) renderStatus(info.progress);
-  $('#count').textContent = data.total.toLocaleString() + (['discover', 'online', 'classics', 'notes'].includes(state.view) ? ' 篇' : ' 条');
+  $('#count').textContent = data.total.toLocaleString() + (['discover', 'online', 'classics', 'notes','research'].includes(state.view) ? ' 篇' : ' 条');
   if (!$('#filters').hidden) renderFilters();
   $('#suggest').innerHTML = state.q && state.scope === 'local' && state.view !== 'notes'
     ? button('exploreQuery','Globe','多源搜索 “'+state.q+'”') + button('remote', 'Search', '仅查 arXiv')
@@ -653,6 +665,7 @@ async function refresh(withState = true) {
 
 function resetFilters() {
   remoteRequest++;
+  boardExpanded = false;
   state.filters = defaultFilters();
   state.topic = '';
   state.page = 0;
@@ -785,7 +798,7 @@ function detail(p) {
     <p class="secondary">${h([p.date, ...p.orgs, ...p.categories].filter(Boolean).join(' · '))}</p>
     <div class="detailbuttons"></div>
     <div class="links">${links}<a id="exportNotes" href="/api/papers/${p.id}/highlights.md" download>${icons('FileDown')}导出笔记 Markdown</a></div>
-    ${p.classics ? `<div class="links">收录于 ${p.classics.filter(repo => state.info.catalogs[repo]).map(repo =>
+    ${p.evidence?.length ? '<h3>研究线索</h3>'+evidenceLinks(p) : p.classics ? `<div class="links">收录于 ${p.classics.filter(repo => state.info.catalogs[repo]).map(repo =>
       `<a href="https://github.com/${h(repo)}" target="_blank" rel="noopener">${h(state.info.catalogs[repo])}${icons('ExternalLink')}</a>`).join('')}</div>` : ''}
     <div class="translator">
       ${button('translate', 'Languages', p.summary ? '翻译标题与摘要' : '翻译标题', 'class="outline"')}
@@ -1069,10 +1082,27 @@ async function act(action, el, p) {
       state.filters.section = el.dataset.section;
       await firstPage();
       break;
+    case 'researchPath': await changeResearch(el.dataset.path); break;
+    case 'seeReferences': await changeResearch('references', el.dataset.seed); break;
+    case 'chooseModel':
+      state.filters.model = state.filters.model === el.dataset.model ? '' : el.dataset.model;
+      state.filters.relation = '';
+      await firstPage();
+      break;
+    case 'expandBoard':
+      boardExpanded = el.getAttribute('aria-expanded') !== 'true';
+      renderHeading();
+      break;
+    case 'searchModel':
+      try { sessionStorage.setItem('researchLookup',el.dataset.model); } catch {}
+      location.assign('/explore#'+encodeURIComponent(el.dataset.model));
+      break;
+    case 'syncResearch':
     case 'syncClassics':
     case 'backfill':
     case 'sync': {
-      const data = await api('sync', {backfill: action === 'backfill', classicsOnly: action === 'syncClassics'});
+      const data = await api('sync', {backfill: action === 'backfill', classicsOnly: action === 'syncClassics',
+        researchOnly:action === 'syncResearch'});
       modal.close();
       toast(data.started ? '已开始同步，可继续浏览' : '同步正在进行');
       await pollSync();
@@ -1169,8 +1199,15 @@ async function act(action, el, p) {
       else await refresh();
       break;
     case 'discover': await navigate('discover'); break;
-    case 'reset': state.filters = defaultFilters(); await firstPage(); break;
-    case 'clear': resetFilters(); await refresh(false); break;
+    case 'reset':
+      if (state.view === 'research') Object.assign(state.filters,defaultFilters());
+      else state.filters = defaultFilters();
+      await firstPage();
+      break;
+    case 'clear':
+      if (state.view === 'research') await changeResearch(state.research.path);
+      else { resetFilters(); await refresh(false); }
+      break;
     case 'prev':
     case 'next':
       state.page += action === 'prev' ? -1 : 1;
@@ -1242,6 +1279,10 @@ document.addEventListener('change', async e => {
   const el = e.target;
   if (el.dataset.field || el.id === 'pickOrg') {
     if (el.dataset.field === 'days') state.filters.start = state.filters.end = '';
+    if (el.dataset.field === 'track') {
+      state.filters.model = state.filters.relation = '';
+      boardExpanded = false;
+    }
     state.filters[el.dataset.field || 'org'] = el.type === 'checkbox' ? (el.checked ? '1' : '') : el.value;
     await firstPage();
   } else if (el.id === 'auto' || el.dataset.org) {
@@ -1258,7 +1299,7 @@ document.addEventListener('change', async e => {
 let learnTimer;
 function learnQuery(){
   clearTimeout(learnTimer);
-  if(state.scope!=='local'||!state.q||!['discover','today','personal','focus','classics','orgs'].includes(state.view))return;
+  if(state.scope!=='local'||!state.q||!['discover','today','personal','focus','classics','orgs','research'].includes(state.view))return;
   return api('interests',{action:'search',q:state.q}).catch(()=>{});
 }
 $('#query').addEventListener('input', () => {
@@ -1319,7 +1360,7 @@ modal.addEventListener('close', () => {
 });
 document.querySelectorAll('[data-icon]').forEach(el => el.insertAdjacentHTML('afterbegin', icons(el.dataset.icon)));
 const initialParams = new URLSearchParams(location.search);
-if (['today', 'personal', 'focus', 'notes', 'discover', 'classics'].includes(initialParams.get('view'))) state.view = initialParams.get('view');
+if (['today', 'personal', 'focus', 'notes', 'discover', 'classics','research'].includes(initialParams.get('view'))) state.view = initialParams.get('view');
 if (initialParams.get('sort') === 'similar' && state.view !== 'notes') state.sort = 'similar';
 state.q = initialParams.get('q')?.slice(0, 300) || '';
 $('#query').value = state.q;

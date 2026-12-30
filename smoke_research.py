@@ -1,0 +1,122 @@
+"""Offline browser checks for the research sources view, without API keys or network calls."""
+from datetime import date
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
+
+from playwright.sync_api import sync_playwright, expect
+
+
+def run(folder):
+    os.environ['RADAR_DATA'] = folder
+    from serve import app
+    from aslite import db
+    import benchmarks
+    import classics
+    from discovery import item
+    from test_benchmarks import dojo, row
+
+    assert db.DATA == Path(folder).resolve()
+    db.set_value('welcome','done')
+    requests, errors = [], []
+    def route(r):
+        url = urlsplit(r.request.url)
+        if url.hostname != 'paper.test':
+            return r.abort()
+        if url.path.endswith('/preview'):
+            return r.fulfill(status=204)
+        if url.path in ('/api/sync','/api/explore'):
+            requests.append(json.loads(r.request.post_data))
+            return r.fulfill(json={'started':True,'token':'test','term':'agent'})
+        if url.path=='/api/explore/test':
+            return r.fulfill(json={'done':True,'status':{},'items':[]})
+        if url.path=='/api/paper-summaries':
+            return r.fulfill(json={'items':{},'configured':False})
+        assert r.request.method=='GET', url.path
+        with app.test_client() as client:
+            with client.open(url.path+'?'+url.query,method=r.request.method,
+                             headers={'Content-Type':'application/json','X-Radar':'1'},
+                             data=r.request.post_data) as res:
+                assert res.status_code < 400, (url.path,res.status_code)
+                return r.fulfill(body=res.get_data(),content_type=res.content_type,status=res.status_code)
+
+    with sync_playwright() as pw:
+        browser=pw.chromium.launch(channel='chrome', headless=True)
+        ctx=browser.new_context(viewport={'width':1280,'height':840},color_scheme='dark')
+        ctx.route('**/*',route)
+        ctx.set_offline(True)
+        ctx.set_default_timeout(4500)
+        page=ctx.new_page()
+        page.on('pageerror',lambda error:errors.append(str(error)))
+        page.goto('https://paper.test/')
+        entry=page.get_by_role('button',name='研究线索',exact=True)
+        expect(entry).to_be_visible(timeout=2500)
+        entry.click()
+        page.click('[data-action=syncResearch]')
+        expect(page.locator('#toast')).to_be_visible()
+        assert requests[0]['researchOnly']
+        data=dojo()
+        today=date.today().isoformat()
+        data['updatedAt']['iso']=today
+        data['sim'][1].update(model='DexAgent',team='Lab <Test>')
+        for rank in range(2,11):
+            data['sim'].append(row('Unpublished Policy '+str(rank),rank=rank))
+        snap=benchmarks.parse_dojo(data)
+        snap['tracks']['agent'][0]['papers']=['2611.12345']
+        db.set_value('board_dojo',json.dumps(snap))
+        db.set_value('survey_refs',json.dumps([dict(arxiv='2611.20001',quality=.83,topics=['具身智能'],
+            date=today,checked=today,source='arXiv',version=1,title='Robot control: A recent survey',
+            citations=8,refs=['2611.12345'])]))
+        db.store([item('DexAgent: Robot dexterity','https://arxiv.org/abs/2611.12345',today,
+                       '论文',arxiv='2611.12345',classics=[classics.EMBODIED]),
+                  item('Robot planning','https://arxiv.org/abs/2611.12346',today,
+                       '论文',arxiv='2611.12346',org='Lab <Test>'),
+                  item('Robot control: A recent survey','https://arxiv.org/abs/2611.20001',today,
+                       '论文',arxiv='2611.20001')])
+        page.goto('https://paper.test/?view=research')
+        expect(page.locator('#title')).to_have_text('研究线索')
+        expect(page.locator('.board-row')).to_have_count(3)
+        expect(page.locator('.board-row').first).to_contain_text('Lab <Test>')
+        page.click('[data-action=expandBoard]')
+        expect(page.locator('.board-row')).to_have_count(10)
+        page.locator('[data-action=chooseModel]').first.click()
+        expect(page.locator('.board-model').first).to_have_attribute('aria-pressed','true')
+        expect(page.locator('#results article')).to_have_count(2)
+        page.select_option('[data-field=relation]','team')
+        expect(page.locator('#results h2')).to_have_text(['Robot planning'])
+        page.select_option('[data-field=track]','sim')
+        expect(page.locator('.board-row').first).to_contain_text('First')
+        page.click('[data-path=reviews]')
+        expect(page.locator('#results h2')).to_have_text(['Robot control: A recent survey'])
+        page.click('[data-action=seeReferences]')
+        expect(page.locator('#results h2')).to_have_text(['DexAgent: Robot dexterity'])
+        expect(page.locator('[data-field=seed]')).to_have_value('2611.20001')
+        page.click('#results h2 button')
+        expect(page.locator('#modal .evidence-links')).to_contain_text('RoboDojo')
+        expect(page.locator('#modal .evidence-links')).to_contain_text('Robot control: A recent survey')
+        page.keyboard.press('Escape')
+        page.click('[data-path=lists]')
+        expect(page.locator('[data-field=catalog]')).to_be_visible()
+        expect(page.locator('#results article')).to_have_count(1)
+        page.click('[data-path=board]')
+        page.select_option('[data-field=track]','agent')
+        expect(page.locator('.board-row').first).to_contain_text('DexAgent')
+        for theme in ('light','dark'):
+            page.emulate_media(color_scheme=theme)
+            for width in (390,768,1280):
+                page.set_viewport_size({'width':width,'height':820})
+                assert page.locator('body').evaluate('b=>b.scrollWidth<=b.clientWidth'), (width,theme)
+                assert page.locator('.board-row').first.evaluate('b=>b.scrollWidth<=b.clientWidth')
+        page.locator('[data-action=searchModel]').nth(1).click()
+        expect(page.locator('#message')).to_contain_text('检索完成')
+        assert requests[-1]['q']=='Unpublished Policy 2'
+        assert not errors,errors
+        browser.close()
+
+
+if __name__=='__main__':
+    with TemporaryDirectory() as folder:
+        run(folder)
+    print('Research UI smoke checks passed.')

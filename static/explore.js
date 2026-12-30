@@ -123,5 +123,10 @@ $('#hits').innerHTML=ideas.map(([q,hint])=>`<button class="idea" data-idea="${q}
 if(location.hash){
   $('#term').value=decodeURIComponent(location.hash.slice(1)).slice(0,300);
   history.replaceState(null,'',location.pathname);
+  try {
+    const model=sessionStorage.getItem('researchLookup');
+    sessionStorage.removeItem('researchLookup');
+    if(model && model===$('#term').value)lookup();
+  } catch {}
 }
 $('#term').focus();
