@@ -1,0 +1,180 @@
+"""Ephemeral joins and rank fusion over local research sources. No HTTP during ranking."""
+from collections import defaultdict
+from datetime import date
+import json
+import re
+
+from aslite import db
+import benchmarks
+import classics
+from discovery import PATTERNS
+import surveys
+
+
+def first_word(value):
+    match = re.match('[a-z]+', value.casefold().strip())
+    return match[0] if match else ''
+
+
+def link_text(events):
+    return ' '.join(' '.join([e['label'], e.get('team',''), e.get('model',''), e.get('seed','')])
+                    for e in events)
+
+
+def _age(stamp):
+    return (date.today() - date.fromisoformat(stamp)).days
+
+
+def robotic(p):
+    if '具身智能' not in p['topics']:
+        return False
+    pattern = PATTERNS['具身智能']
+    return bool('cs.RO' in p['categories'] or pattern.search(p['title'])
+                or p.get('classics') or len(pattern.findall(p['summary'])) >= 2)
+
+
+class Index:
+    def __init__(self):
+        self.boards = benchmarks.snapshots()
+        self.reviews = surveys.snapshot()
+        self.by_id = defaultdict(list)
+        self.by_url = defaultdict(list)
+        self.by_team = defaultdict(list)
+        self.by_word = defaultdict(list)
+        indexes = benchmarks.team_indexes()
+        affiliated = json.loads(db.setting('board_affiliations','{}'))
+        for key, board in self.boards.items():
+            for row in board['rows']:
+                team, model = row['team'], row['model']
+                label = f"{board['title']} #{row['rank']} · {model}"
+                base = dict(track=key, rank=row['rank'], team=team, model=model, date=board['date'],
+                            board=board['url'], url=row['url'] or board['url'])
+                direct = dict(base, kind='model', label=label)
+                if row['url']:
+                    self.by_url[row['url']].append(direct)
+                for aid in row['papers']:
+                    self.by_id[aid].append(direct)
+                for aid in row['family']:
+                    self.by_id[aid].append(dict(base, kind='family', label=label+' · 同系列'))
+                word = first_word(model)
+                if word:
+                    self.by_word[word].append(dict(base,kind='title',label=label+' · 标题匹配'))
+                if not team:
+                    continue
+                origin = dict(base, kind='team', label=f"{team} · 榜单团队的其他工作", url=board['url'])
+                self.by_team[team.casefold()].append(origin)
+                index = indexes.get(team, {})
+                for aid in index.get('ids',[]):
+                    self.by_id[aid].append(dict(origin, url=index['url'], via='机构论文页'))
+                for aid in affiliated.get(team,[]):
+                    self.by_id[aid].append(dict(origin, url='https://openalex.org/works?filter=ids.arxiv:'+aid,
+                                                via='OpenAlex 作者单位'))
+        for seed in self.reviews:
+            aid = seed['arxiv']
+            suffix = 'v'+str(seed['version']) if seed.get('version') else ''
+            source = ('https://arxiv.org/html/'+aid+suffix+'#bib' if seed['source']=='arXiv'
+                      else 'https://openalex.org/'+seed.get('work',''))
+            review = dict(seed=aid, date=seed['date'], quality=seed['quality'], topics=seed['topics'],
+                          url='https://arxiv.org/abs/'+aid, title=seed['title'], via=seed['source'])
+            self.by_id[aid].append(dict(review,kind='review',label='前沿综述'))
+            ref = dict(review, kind='reference', label='综述引用 · '+seed['title'], url=source)
+            for cited in set(seed['refs']) - {aid}:
+                self.by_id[cited].append(ref)
+
+    def links(self, p):
+        if p['kind'] not in ('论文','技术报告'):
+            return []
+        candidates = list(self.by_id.get(p.get('arxiv'), ()))
+        for url in p['links']:
+            candidates.extend(self.by_url.get(url, ()))
+        if robotic(p):
+            for e in self.by_word.get(first_word(p['title']), ()):
+                if benchmarks.title_match(e['model'], p['title']):
+                    candidates.append(e)
+            for org in p['orgs']:
+                candidates.extend(self.by_team.get(org.strip().casefold(), ()))
+        events, seen = [], set()
+        # Prefer exact entries to weaker name or organization joins for the same model.
+        order = {'model':0, 'family':1, 'title':2, 'team':3}
+        for e in sorted(candidates, key=lambda e: order.get(e['kind'],4)):
+            if e['kind']=='team' and not robotic(p):
+                continue
+            if e['kind']=='reference':
+                if not set(e['topics']).intersection(p['topics']):
+                    continue
+                if '具身智能' in e['topics'] and not robotic(p):
+                    continue
+            key = (e['track'],e['model']) if 'track' in e else (e['kind'],e['seed'])
+            if key not in seen:
+                seen.add(key)
+                events.append(e)
+        for repo in dict.fromkeys(p.get('classics', [])):
+            if repo in classics.CATALOGS:
+                events.append(dict(kind='list', repo=repo, label=classics.CATALOGS[repo][0],
+                                   url='https://github.com/'+repo))
+        return events
+
+
+def channels(events, weights):
+    """Within a source family only the strongest board hit or distinct works count."""
+    values, reasons = {}, []
+    boards = [e for e in events if 'track' in e and 0 <= _age(e['date']) <= 90
+              and (e['kind'] != 'team' or weights['org'])]
+    if boards:
+        def support(e):
+            level = dict(model=1, family=.68, title=.52, team=.36)[e['kind']]
+            return level * (1-.045*(e['rank']-1)) * 2**(-_age(e['date'])/90)
+        best = max(boards, key=support)
+        values['board'] = support(best)
+        reasons.append(best['label'])
+    refs = [e for e in events if e['kind']=='reference' and 0 <= _age(e['date']) <= surveys.MAX_AGE]
+    if refs:
+        values['refs'] = min(.95,.24+.20*(len(refs)-1)) * (.7+.3*max(e['quality'] for e in refs))
+        reasons.append(f"被 {len(refs)} 篇综述引用")
+    for event in events:
+        if event['kind']=='review' and 0 <= _age(event['date']) <= surveys.MAX_AGE:
+            values['surveys'] = min(1,.4+event['quality']*.6)
+            reasons.append('近期相关综述')
+    count = sum(e['kind']=='list' for e in events)
+    if count:
+        values['lists'] = min(.60,.18*count)
+        reasons.append(f'{count} 份 GitHub 清单收录')
+    return values, reasons
+
+
+def fuse(selected, prefs, index=None):
+    """Bounded weighted reciprocal rank fusion. Equal evidence shares one rank."""
+    index = index or Index()
+    weights = prefs['weights']
+    budget = weights['evidence']
+    votes, why, ranked = {}, {}, defaultdict(list)
+    for p in selected:
+        p['evidence'] = index.links(p)
+        pick = p['pick']
+        if (not budget or not p['evidence'] or p.get('catalog_only') or pick.get('feedback') == -1
+                or not set(prefs['topics']).intersection(p['topics'])):
+            continue
+        values, reasons = channels(p['evidence'], weights)
+        if values:
+            votes[p['id']] = values
+            why[p['id']] = reasons
+            for key, quality in values.items():
+                ranked[key].append(quality)
+    ranks = {}
+    for key, values in ranked.items():
+        ranks[key] = {}
+        for rank, quality in enumerate(sorted(values, reverse=True),1):
+            ranks[key].setdefault(quality, rank)
+    for p in selected:
+        pid, pick = p['id'], p['pick']
+        if pid not in votes:
+            continue
+        support = sum(q*61/(60+ranks[k][q]) for k,q in votes[pid].items())
+        bonus = min(1, support) * budget
+        before = pick['score'] or 0
+        pick['score'] = round(min(100, before+bonus),1)
+        pick['evidenceBonus'] = round(pick['score']-before,1)
+        pick['match'] += min(.14,bonus/150)
+        pick['available'].append('evidence')
+        pos = int(bool(pick.get('search_priority')))
+        pick['reasons'][pos:pos] = why[pid]

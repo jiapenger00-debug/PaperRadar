@@ -237,6 +237,7 @@ def run(folder):
         open_page('?view=today')
         page.locator('.why').first.click()
         page.click('[data-action=pickSettings]')
+        expect(page.locator('[data-weight=evidence]')).to_have_value('15')
         page.fill('#pickLimit','12')
         page.click('[data-action=savePicks]')
         expect(page.locator('#modal')).not_to_be_visible()

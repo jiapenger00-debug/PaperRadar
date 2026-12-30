@@ -2,22 +2,23 @@
 from datetime import date, timedelta
 import json
 from math import log1p, sqrt
-import re
 
 from aslite import db
 from discovery import TOPICS, PATTERNS
 import similarity
+import evidence
+from surveys import is_review
 from interests import Profile
 
-WEIGHTS = dict(topic=30, org=20, saved=20, community=15, influence=10, artifacts=5)
+WEIGHTS = dict(topic=30, org=20, saved=20, community=15, influence=10, artifacts=5, evidence=15)
 DEFAULT = dict(weights=WEIGHTS, topics=[t for t in TOPICS if t != '通用 AI'], limit=15)
-SURVEY_TITLE = re.compile(r'\b(?:an? (?:comprehensive )?survey|systematic(?: literature)? review|literature review|'
-                          r'survey (?:of|on)|review of|survey and taxonomy)\b|综述|系统性回顾',re.I)
 
 
 def settings(data=None):
     if data is None:
-        return json.loads(db.setting('picks', json.dumps(DEFAULT)))
+        prefs = json.loads(db.setting('picks', json.dumps(DEFAULT)))
+        prefs['weights'].setdefault('evidence', WEIGHTS['evidence'])
+        return prefs
     weights, topics, limit = (data.get(k) for k in ('weights', 'topics', 'limit'))
     if (not isinstance(weights, dict) or weights.keys() != WEIGHTS.keys()
             or not all(type(n) is int and 0 <= n <= 100 for n in weights.values())
@@ -71,7 +72,7 @@ def score(p, prefs, focus, related, peak):
                      reasons=reasons, available=list(values))
 
 
-def rank(library, selected, focus, daily, personal=False):
+def rank(library, selected, focus, daily, personal=False, index=None):
     prefs = settings()
     today = date.today()
     if daily:
@@ -98,10 +99,10 @@ def rank(library, selected, focus, daily, personal=False):
             weight = min(1.5, prefs['weights']['saved'] / 20)
             match += weight * min(1, similarity_sum / sqrt(saved_count))
         p['pick']['match'] = match
-        if (personal and profile.prefer_surveys and match>=.05
-                and SURVEY_TITLE.search(p['title'])):
+        if (personal or daily) and profile.prefer_surveys and match>=.05 and is_review(p):
             p['pick']['survey']=True
             p['pick']['reasons'].insert(0,'综述优先')
+    evidence.fuse(selected, prefs, index)
     week = (today - timedelta(days=6)).isoformat()
     selected.sort(key=lambda p: (p['pick'].get('feedback')!=-1,p['pick'].get('search_priority',0),
                                  daily and p['date'] >= week,

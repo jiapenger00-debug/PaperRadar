@@ -230,7 +230,7 @@ function renderHeading() {
   renderSummaryControls();
 }
 
-const weightNames = {topic:'研究方向', org:'重点机构', saved:'收藏相似', community:'社区热度', influence:'发表与引用', artifacts:'代码或模型'};
+const weightNames = {topic:'研究方向', org:'重点机构', saved:'收藏相似', community:'社区热度', influence:'发表与引用', artifacts:'代码或模型', evidence:'研究线索'};
 function feedback(p){
   const voted=p.pick?.feedback;
   return [1,-1].map(n=>button('feedback','',voted===n?'撤销'+(n===1?'感兴趣':'少推荐'):(n===1?'感兴趣':'少推荐'),
@@ -299,7 +299,7 @@ async function pickSettings() {
     `<label><input type="checkbox" value="${h(t)}" ${prefs.topics.includes(t)?'checked':''}>${h(t)}</label>`).join('')}</div>
     <h3>相对权重</h3>
     <p class="secondary">0 表示关闭。缺少机构、收藏、热度或引用数据时，按其余有效权重计算满分 100 分。</p>
-    ${Object.entries(weightNames).map(([key,label])=>`<label class="weight">${label}
+    ${Object.entries(weightNames).map(([key,label])=>`${key==='evidence'?'<h3>线索加分上限</h3><p class="secondary">按榜单、机构作品、GitHub 清单与综述引用综合加分，仅限优先方向。总分最高 100，设为 0 可关闭加分。搜索后选阅的关联论文仍优先。</p>':''}<label class="weight">${label}
     <input type="range" min="0" max="100" data-weight="${key}" value="${prefs.weights[key]}">
     <output>${prefs.weights[key]}</output></label>`).join('')}
     <label class="weight">每日上限<input type="range" id="pickLimit" min="10" max="20" value="${prefs.limit}"><output>${prefs.limit}</output></label>
@@ -454,6 +454,7 @@ function card(p) {
       ${metrics(p)}
       ${p.pick ? `<details class="why"><summary>${p.pick.score === null ? '数据不足' : '推荐 ' + p.pick.score + ' 分'} · ${h(p.pick.reasons.slice(0,2).join(' · ') || '暂无匹配信号')}</summary>
         ${h(p.pick.reasons.join(' · '))}<br>参与计分 · ${h(p.pick.available.map(k=>k==='interest'?'兴趣画像':weightNames[k]).join('、') || '无')}
+        ${p.pick.evidenceBonus!=null?' · 线索加分 +'+p.pick.evidenceBonus:''}
         ${p.pick.base!=null?' · 基础分 '+p.pick.base+' → 推荐分 '+p.pick.score:''}</details>
         <div class="feedback">${feedback(p)}</div>` : ''}
       ${p.summary ? summaryExcerpt(p) : ''}
