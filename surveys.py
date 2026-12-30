@@ -12,6 +12,7 @@ from aslite import db
 from aslite.arxiv import get_response, parse_response
 from aslite.net import fetch
 from benchmarks import hydrate
+import classics
 from classics import ARXIV
 from discovery import from_arxiv
 from interests import alias_pattern
@@ -30,6 +31,10 @@ ABSTRACT = re.compile(r'\b(?:this survey|in this (?:systematic )?review|we (?:sy
 REFERENCE = re.compile(r'(?:arxiv\s*:\s*|10\.48550/arxiv\.|https?://arxiv\.org/(?:abs|pdf|html)/)'
                        r'(\d{4}\.\d{4,5})(?:v\d+)?\b', re.I)
 AGENTS = re.compile(r'\b(?:agentic robot\w*|embodied agents?|robot[- ]use|robot agents?|agentic embodied)\b', re.I)
+# Curated "surveys and tutorials" sections can mix reviews with demos. Require a second
+# signal in the abstract before using a non-survey title as an overview.
+SYNTHESIS = re.compile(r'\b(?:we (?:further |systematically )?synthesi[sz]e|we review (?:existing|recent)|'
+                       r'(?:provides?|presents?) (?:a |an )?(?:comprehensive |systematic )?overview)\b', re.I)
 MAX_SEEDS = 5
 MAX_AGE = 365
 OPENALEX = 'https://api.openalex.org/works'
@@ -55,13 +60,17 @@ def keywords():
             for term in json.loads(db.setting('interest_keywords','[]'))]
 
 
-def select(papers, topics, patterns=()):
+def select(papers, topics, patterns=(), review_ids=frozenset()):
     """Popularity relative to age is useful for fresh reviews without a long citation history."""
     selected = []
     today = date.today()
     for p in papers:
         if (not p.get('arxiv') or p.get('catalog_only') or not set(topics).intersection(p['topics'])
-                or not is_review(p) or not re.fullmatch(r'\d{4}\.\d{4,5}', p['arxiv'])):
+                or not re.fullmatch(r'\d{4}\.\d{4,5}', p['arxiv'])):
+            continue
+        curated = p['arxiv'] in review_ids
+        overview = not is_review(p)
+        if overview and not (curated and SYNTHESIS.search(p.get('summary',''))):
             continue
         try:
             age = (today-date.fromisoformat(p['date'])).days
@@ -74,8 +83,9 @@ def select(papers, topics, patterns=()):
                          log1p(p.get('votes',0))/log1p(80), log1p(p.get('stars',0))/log1p(500))
         value = (.42 * 2**(-age/155) + .30 * min(1, popularity)
                  + .09 * min(2, len(set(p.get('classics',[]))))
-                 + .12 * bool(AGENTS.search(p['title'])) + .26 * any(rx.search(text) for rx in patterns))
-        selected.append(dict(p, quality=round(value,4)))
+                 + .12 * bool(AGENTS.search(p['title'])) + .26 * any(rx.search(text) for rx in patterns)
+                 + .23 * curated)
+        selected.append(dict(p, quality=round(value,4), curated=curated, overview=overview))
     return sorted(selected, key=lambda p: (p['quality'], p['date'], p['arxiv']), reverse=True)
 
 
@@ -148,8 +158,10 @@ def refresh():
             (date.fromordinal(date.today().toordinal()-MAX_AGE).isoformat(),))]
     topics = settings()['topics']
     patterns = keywords()
-    candidates = select(papers, topics, patterns)[:40]
+    review_ids = classics.review_ids()
+    candidates = select(papers, topics, patterns, review_ids)[:80]
     if not candidates:
+        db.set_value('survey_refs','[]')
         return 0
     old = {r['arxiv']: r for r in snapshot()}
     try:
@@ -162,10 +174,12 @@ def refresh():
         p.update(signals.get(aid, {k:previous[k] for k in ('citations','work') if k in previous}))
     today = date.today()
     keep, failed = [], 0
-    for p in select(candidates, topics, patterns)[:MAX_SEEDS]:
+    ranked = select(candidates, topics, patterns, review_ids)
+    for p in ranked[:MAX_SEEDS]:
         aid = p['arxiv']
         cached = old.get(aid)
-        seed = {k:p[k] for k in ('arxiv','title','version','date','quality','work','citations','topics') if k in p}
+        seed = {k:p[k] for k in ('arxiv','title','version','date','quality','work','citations',
+                                 'topics','curated','overview') if k in p}
         if (cached and cached.get('version') == seed.get('version')
                 and (today-date.fromisoformat(cached['checked'])).days < 7):
             keep.append(dict(cached, **seed))
@@ -177,8 +191,15 @@ def refresh():
             failed += 1
             if cached:
                 keep.append(cached)
-    if keep:
-        db.set_value('survey_refs', json.dumps(keep))
+    # A changed shortlist should not evict a previously verified, still relevant source
+    # just because the new candidate timed out.
+    if failed:
+        for p in ranked[MAX_SEEDS:]:
+            if len(keep)>=MAX_SEEDS:
+                break
+            if p['arxiv'] in old:
+                keep.append(old[p['arxiv']])
+    db.set_value('survey_refs', json.dumps(keep))
     if failed:
         raise ValueError(f'{failed} 篇综述的引用暂时不可用，已保留可用结果')
     return len(keep)

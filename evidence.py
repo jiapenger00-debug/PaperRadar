@@ -80,7 +80,7 @@ class Index:
                       else 'https://openalex.org/'+seed.get('work',''))
             review = dict(seed=aid, date=seed['date'], quality=seed['quality'], topics=seed['topics'],
                           url='https://arxiv.org/abs/'+aid, title=seed['title'], via=seed['source'])
-            self.by_id[aid].append(dict(review,kind='review',label='前沿综述'))
+            self.by_id[aid].append(dict(review,kind='review',label='方法梳理' if seed.get('overview') else '前沿综述'))
             ref = dict(review, kind='reference', label='综述引用 · '+seed['title'], url=source)
             for cited in set(seed['refs']) - {aid}:
                 self.by_id[cited].append(ref)
@@ -181,12 +181,12 @@ def channels(events, weights):
         reasons.append(best['label'])
     refs = [e for e in events if e['kind']=='reference' and 0 <= _age(e['date']) <= surveys.MAX_AGE]
     if refs:
-        values['refs'] = min(.95,.24+.20*(len(refs)-1)) * (.7+.3*max(e['quality'] for e in refs))
+        values['refs'] = min(.95,.24+.20*(len(refs)-1)) * (.7+.3*min(1,max(e['quality'] for e in refs)))
         reasons.append(f"被 {len(refs)} 篇综述引用")
     for event in events:
         if event['kind']=='review' and 0 <= _age(event['date']) <= surveys.MAX_AGE:
             values['surveys'] = min(1,.4+event['quality']*.6)
-            reasons.append('近期相关综述')
+            reasons.append(event['label'])
     count = sum(e['kind']=='list' for e in events)
     if count:
         values['lists'] = min(.60,.18*count)

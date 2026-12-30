@@ -164,7 +164,8 @@ function researchLine(p) {
   if (board) labels.push(board.label + (board.kind==='model'?' · 本方案':''));
   if (refs.length) labels.push(`${refs.length} 篇综述引用`);
   if (groups.length && (details || groups.length>1)) labels.push(`${groups.length} 份清单收录`);
-  if (review) labels.unshift(`${review.source} · 识别到 ${review.identified} 个文献编号`+
+  if (review) labels.unshift((review.curated?'订阅清单 · ':'')+(review.overview?'方法梳理 · ':'')+
+    `${review.source} · 识别到 ${review.identified} 个文献编号`+
     (review.citations==null?'':` · OpenAlex 被引 ${review.citations} 次`));
   if (!details && (p.pick || !labels.length)) return '';
   return `<div class="research-line">

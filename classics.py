@@ -211,10 +211,16 @@ def refresh_subscription(repo):
     return _change(repo,'refresh',*_load_custom(repo))
 
 
+def review_ids():
+    return {aid for info in subscriptions().values() for aid in info.get('reviews', [])}
+
+
 def pending():
+    reviews = review_ids()
     with db.database() as conn:
         rows = conn.execute("SELECT meta FROM papers WHERE json_extract(meta,'$.catalog_only')=1")
-        return sorted((json.loads(r[0])['arxiv'] for r in rows), reverse=True)
+        return sorted((json.loads(r[0])['arxiv'] for r in rows),
+                      key=lambda aid: (aid in reviews,aid),reverse=True)
 
 
 def metadata(limit=None):

@@ -15,6 +15,46 @@ def paper(aid, title='Robot manipulation: A Survey', age=30, **fields):
 
 
 class Reviews(LibraryTest):
+    def test_followed_review_sections_require_corroboration_and_prefer_on_topic_work(self):
+        import surveys as s
+        overview=paper('2612.10000','Robot harnesses for manipulation',9,
+                       summary='We synthesize evaluation metrics and examine existing benchmark coverage.')
+        tutorial=paper('2612.10001','Robot control: a tutorial',8,summary='We implement an example.')
+        primary=paper('2612.10002','A new robot method',6,summary='We evaluate on various benchmarks.')
+        generic=paper('2612.10003',age=10,citations=5)
+        ids={p['arxiv'] for p in (overview,tutorial,primary)}
+        seeds=s.select([overview,tutorial,primary,generic],['具身智能'],review_ids=ids)
+        self.assertEqual([p['arxiv'] for p in seeds],['2612.10000','2612.10003'])
+        self.assertTrue(seeds[0]['overview'])
+        self.assertFalse(s.select([overview],['具身智能']))
+        self.assertFalse(s.select([overview],['训练优化'],review_ids=ids))
+
+    def test_priority_metadata_for_user_selected_survey_sections(self):
+        import classics
+        repo='Example/Reading-List'
+        records, headings=classics.custom_records(repo,
+            '# Surveys\n[Robot survey](https://arxiv.org/abs/2610.11111)\n'
+            '# Methods\n[Robot paper](https://arxiv.org/abs/2612.00001)')
+        classics._change(repo,'add',records,headings)
+        self.assertEqual(classics.pending()[0],'2610.11111')
+
+    def test_cache_survives_a_new_unavailable_survey_and_ignores_outdated_topics(self):
+        import surveys as s
+        yesterday=(date.today()-timedelta(days=1)).isoformat()
+        old=paper('2610.22222',age=28)
+        db.store([old,paper('2612.22221',age=5)])
+        cached=dict(arxiv=old['arxiv'],title=old['title'],topics=old['topics'],quality=.5,
+                    date=old['date'],checked=yesterday,source='arXiv',refs=['2501.12345'])
+        db.set_value('survey_refs',json.dumps([cached]))
+        with patch.object(s,'MAX_SEEDS',1),patch('surveys.metrics',return_value={}), \
+                patch('surveys.references',side_effect=HTTPError('offline')):
+            with self.assertRaises(ValueError):
+                s.refresh()
+            self.assertEqual(s.snapshot()[0]['arxiv'],old['arxiv'])
+        with patch('picks.settings',return_value={'topics':['推理优化']}):
+            self.assertEqual(s.refresh(),0)
+            self.assertFalse(s.snapshot())
+
     def test_recent_popular_reviews_and_not_all_papers_with_survey_in_abstract(self):
         import surveys as s
         candidates = [

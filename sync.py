@@ -216,8 +216,7 @@ def sync(backfill=False, classics_only=False, research_only=False):
                           ('综述 · 参考文献', surveys.refresh)])
         complete = [('arXiv · 新上榜模型', benchmarks.find_models),
                     ('arXiv · 榜单关联论文', benchmarks.works),
-                    ('arXiv · 综述引用论文', surveys.works),
-                    ('arXiv · 经典论文', lambda: classics.metadata(limit=150))]
+                    ('arXiv · 综述引用论文', surveys.works)]
         if not research_only:
             jobs.append(('Hugging Face Daily', daily_papers))
         enabled = []
@@ -229,7 +228,7 @@ def sync(backfill=False, classics_only=False, research_only=False):
                 if org.get(ch):
                     jobs.append((org['name'] + ' · ' + label,
                                  lambda o=org, c=ch: collect(o, c)))
-        total = len(jobs) + len(expansion) + len(complete)
+        total = len(jobs) + len(expansion) + len(complete) + 1
         progress.update(total=total + (0 if research_only else len(TOPICS) + 2), done=0)
         with ThreadPoolExecutor(5) as pool:
             pending = [pool.submit(run_job, job) for job in jobs]
@@ -238,6 +237,8 @@ def sync(backfill=False, classics_only=False, research_only=False):
                 run_job(('arXiv · 机构代表作', lambda: reference_papers(enabled)))
             for job in pending:
                 job.result()
+            # Make newly listed reviews eligible immediately, before selecting citation seeds.
+            run_job(('arXiv · 经典论文', lambda: classics.metadata(limit=150)))
             list(pool.map(run_job, expansion))
         for job in complete:
             run_job(job)
