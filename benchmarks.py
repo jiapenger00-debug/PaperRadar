@@ -237,7 +237,7 @@ def hydrate(ids, limit=100):
         response = get_response('', ids=batch, limit=len(batch), timeout=(5, 13))
         for paper in parse_response(response):
             if paper['_id'] in batch:
-                yield from_arxiv(paper)
+                yield dict(from_arxiv(paper), research_backfill=True)
 
 
 def works():

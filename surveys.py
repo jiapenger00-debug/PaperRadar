@@ -44,7 +44,7 @@ def discover():
     for entry in parse_response(data):
         p = from_arxiv(entry)
         if is_review(p):
-            yield p
+            yield dict(p, research_backfill=True)
 
 
 def keywords():

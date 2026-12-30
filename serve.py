@@ -165,8 +165,10 @@ def status():
 
 @app.post('/api/sync')
 def sync_now():
-    return jsonify(started=sync.start(request.json.get('backfill', False),
-                                      request.json.get('classicsOnly', False)))
+    flags = [request.json.get(k, False) for k in ('backfill', 'classicsOnly', 'researchOnly')]
+    if not all(type(flag) is bool for flag in flags) or sum(flags) > 1:
+        abort(400, '请一次选择一种同步方式')
+    return jsonify(started=sync.start(flags[0], flags[1], research_only=flags[2]))
 
 
 @app.get('/api/focus-options')

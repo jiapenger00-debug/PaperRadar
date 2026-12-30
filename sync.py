@@ -10,7 +10,9 @@ from datetime import date, datetime, timedelta, timezone
 from requests import RequestException
 
 from aslite import db
+import benchmarks
 import classics
+import surveys
 from discovery import TOPICS, recent, daily_papers, announcement_topics
 from institutions import INSTITUTIONS, CHANNELS, affiliations, collect, reference_papers
 
@@ -72,7 +74,11 @@ def run_job(job):
         # Keep successful pages even if a later page times out.
         batch = []
         try:
-            for entry in reader():
+            records = reader()
+            if type(records) is int:
+                record(name, records)
+                return
+            for entry in records:
                 batch.append(entry)
                 if len(batch) == 100:
                     ready, batch = batch, []
@@ -137,7 +143,7 @@ def rank(p):
 def digest(days):
     start = (date.today() - timedelta(days=days - 1)).isoformat()
     entries = [p for p in db.papers() if p['changed'][:10] >= start
-               and (not p.get('classics') or p['date'] >= start)]
+               and (not (p.get('classics') or p.get('research_backfill')) or p['date'] >= start)]
     entries.sort(key=rank, reverse=True)
     groups = {'机构动态': [p for p in entries if p['kind'] != '论文'
                         and (p['kind'] != '代码' or p['summary'])]}
@@ -187,21 +193,32 @@ def write_reports():
                 print('\n' + ' · '.join(f'[{v}](<{k}>)' for k, v in p['links'].items()), file=out)
 
 
-def sync(backfill=False, classics_only=False):
+def sync(backfill=False, classics_only=False, research_only=False):
     try:
         statuses = sources()
         jobs = [('GitHub · ' + label, lambda repo=repo: classics.read(repo))
-                for repo, (label, _) in classics.CATALOGS.items()]
-        complete = ('arXiv · 经典论文', classics.metadata)
+                for repo, (label, _) in classics.CATALOGS.items()
+                if not research_only or repo in classics.ROBOT_LISTS]
         if classics_only:
             progress.update(total=len(jobs) + 1, done=0)
             with ThreadPoolExecutor(3) as pool:
                 list(pool.map(run_job, jobs))
-            run_job(complete)
+            run_job(('arXiv · 经典论文', classics.metadata))
             return
-        jobs.append(('Hugging Face Daily', daily_papers))
+        jobs.extend([('RoboDojo', lambda: benchmarks.refresh('dojo')),
+                     ('RoboTwin 2.0', lambda: benchmarks.refresh('twin')),
+                     ('arXiv · 前沿综述', surveys.discover)])
+        expansion = [('榜单团队 · ' + team, lambda name=team: benchmarks.refresh_team(name))
+                     for team in (*benchmarks.PROFILES, 'X Square Robot')]
+        expansion.extend([('OpenAlex · 榜单机构', benchmarks.refresh_affiliations),
+                          ('综述 · 参考文献', surveys.refresh)])
+        complete = [('arXiv · 榜单关联论文', benchmarks.works),
+                    ('arXiv · 综述引用论文', surveys.works),
+                    ('arXiv · 经典论文', lambda: classics.metadata(limit=150))]
+        if not research_only:
+            jobs.append(('Hugging Face Daily', daily_papers))
         enabled = []
-        for org in INSTITUTIONS:
+        for org in ([] if research_only else INSTITUTIONS):
             if not statuses.get(org['name'], {}).get('enabled', 1):
                 continue
             enabled.append(org['name'])
@@ -209,14 +226,20 @@ def sync(backfill=False, classics_only=False):
                 if org.get(ch):
                     jobs.append((org['name'] + ' · ' + label,
                                  lambda o=org, c=ch: collect(o, c)))
-        progress.update(total=len(jobs) + len(TOPICS) + 3, done=0)
+        total = len(jobs) + len(expansion) + len(complete)
+        progress.update(total=total + (0 if research_only else len(TOPICS) + 2), done=0)
         with ThreadPoolExecutor(5) as pool:
             pending = [pool.submit(run_job, job) for job in jobs]
-            sync_topics(backfill)
-            run_job(('arXiv · 机构代表作', lambda: reference_papers(enabled)))
+            if not research_only:
+                sync_topics(backfill)
+                run_job(('arXiv · 机构代表作', lambda: reference_papers(enabled)))
             for job in pending:
                 job.result()
-        run_job(complete)
+            list(pool.map(run_job, expansion))
+        for job in complete:
+            run_job(job)
+        if research_only:
+            return
         run_job(('OpenAlex', enrich))
         write_reports()
         db.set_value('last_sync', datetime.now().isoformat(timespec='seconds'))
@@ -229,13 +252,13 @@ def sync(backfill=False, classics_only=False):
             progress['running'] = False
 
 
-def start(backfill=False, classics_only=False):
+def start(backfill=False, classics_only=False, research_only=False):
     with lock:
         if progress['running']:
             return False
         progress.update(running=True, done=0, total=0, error='', fallback='', started=time.monotonic(),
-                        classics_only=classics_only)
-    threading.Thread(target=sync, args=(backfill, classics_only), daemon=True).start()
+                        classics_only=classics_only, research_only=research_only)
+    threading.Thread(target=sync, args=(backfill, classics_only, research_only), daemon=True).start()
     return True
 
 
