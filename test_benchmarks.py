@@ -1,0 +1,130 @@
+import unittest
+from unittest.mock import patch
+from datetime import date, timedelta
+from aslite import db
+from test_library import LibraryTest
+
+
+def row(name, team='Lab', rank=1, score=71, open_tasks=False):
+    dims = {'average': {}, 'precision': {}, 'memory': {}, 'longHorizon': {}, 'generalization': {}}
+    if open_tasks:
+        dims['open'] = {}
+    return dict(model=name, team=team, rank=rank, score=score, successRate=50, dimensions=dims)
+
+
+def dojo():
+    return dict(updatedAt={'iso':'2026-12-18T00:00:00Z'},
+                sim=[row('Bot', rank=None, score=99), row('Act', rank=1),
+                     row('First', open_tasks=True), row('Second', rank=2, open_tasks=True)],
+                realworld=[dict(model='B', team='RoboDojo Team', score=10, successRate=8),
+                           dict(model='A', team='Team', score=45, successRate=31)])
+
+
+class Boards(unittest.TestCase):
+    def test_tracks_and_rankings_without_unranked_entries(self):
+        import benchmarks as b
+        data = b.parse_dojo(dojo())
+        self.assertEqual(data['date'], '2026-12-18')
+        self.assertEqual([e['model'] for e in data['tracks']['agent']], ['Act'])
+        self.assertEqual([e['model'] for e in data['tracks']['sim']], ['First','Second'])
+        self.assertEqual([e['model'] for e in data['tracks']['real']], ['A','B'])
+        self.assertEqual(data['tracks']['real'][1]['rank'], 2)
+        self.assertEqual(data['tracks']['real'][1]['team'], '')
+        self.assertEqual(data['tracks']['agent'][0]['sr'], 50)
+
+    def test_structure_changes_fail_closed(self):
+        import benchmarks as b
+        for field, value in [('score', float('nan')), ('rank', True), ('dimensions', {})]:
+            data = dojo()
+            data['sim'][1][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                b.parse_dojo(data)
+        data = dojo()
+        data['sim'][2]['dimensions'].pop('open')
+        with self.assertRaises(ValueError):
+            b.parse_dojo(data)
+
+    def test_twin_uses_only_eligible_cotrain_and_validates_urls(self):
+        import benchmarks as b
+        sample = dict(name='Model', setting='cotrain', easy_mean=90, hard_mean=70,
+                      report_url='https://arxiv.org/html/2610.00234v3', contributor='Lab',
+                      project_url='javascript:alert(1)', result_status='submitter-reported')
+        data = b.parse_twin(dict(board=dict(id='robotwin2',updated='2026-12-15'),
+                                entries=[sample,dict(sample, name='Single', setting='sft'),
+                                         dict(sample, name='Other', ranking_eligible=False)]))
+        entry, = data['tracks']['twin']
+        self.assertEqual(entry['score'], 80)
+        self.assertTrue(entry['reported'])
+        self.assertEqual(entry['papers'], ['2610.00234'])
+        self.assertNotIn('javascript', str(entry))
+
+    def test_company_papers_are_only_from_organization_articles(self):
+        import benchmarks as b
+        page = """<a href="/papers/2611.00000">Elsewhere on the page</a>
+          <article><a href="/papers/2611.11111">Paper</a><a href="/papers/2611.11111#community">more</a>
+          <a href="https://evil.example/papers/2611.33333">invalid</a></article>"""
+        with patch('benchmarks.fetch') as get:
+            get.return_value.content = page.encode()
+            url, ids = b.team_publications('DeepCybo')
+            self.assertIn('huggingface.co/DeepCybo/papers', url)
+            self.assertEqual(ids, ['2611.11111'])
+            get.reset_mock()
+            self.assertEqual(b.team_publications('http://invalid'), ('', []))
+            get.assert_not_called()
+
+    def test_match_needs_a_distinctive_model_and_title_not_a_mention(self):
+        import benchmarks as b
+        self.assertTrue(b.title_match('Robo-Act-2', 'RoboAct2: A Policy for Robots'))
+        self.assertFalse(b.title_match('Robo-Act-2', 'Comparison with RoboAct2'))
+        self.assertFalse(b.title_match('Robo-Act-2', 'RoboAct20: A Robot Policy'))
+        self.assertFalse(b.title_match('ACT','ACT: A treatment'))
+        self.assertFalse(b.title_match('ACT','Acting robots'))
+
+    def test_openalex_follows_only_full_affiliations_and_robotics(self):
+        import benchmarks as b
+        def work(n, name, title):
+            return {'ids':{'arxiv':f'https://arxiv.org/abs/2611.{n}'},'display_name':title,
+                    'authorships':[{'raw_affiliation_strings':[name]}]}
+        with patch('benchmarks.fetch') as get:
+            get.return_value.json.return_value = {'results':[
+                work(12345,'Galbot, Beijing','Robot learning'),
+                work(12346,'NotGalbot','Robot imitation'),
+                work(12347,'Another lab','Robot evaluation with Galbot'),
+                work(12348,'Galbot','Quantifying stock prices'),
+            ]}
+            found = b.affiliated_works(['GALBOT','RoboDojo Team','http://fake','X'])
+            self.assertEqual(found, {'GALBOT':['2611.12345']})
+            query = get.call_args.kwargs['params']['filter']
+            self.assertNotIn('fake',query)
+            self.assertNotIn('RoboDojo',query)
+
+
+class BoardCache(LibraryTest):
+    def test_never_replace_good_snapshot_with_older_or_broken_one(self):
+        import benchmarks as b
+        with patch('benchmarks.read_board',return_value=b.parse_dojo(dojo())):
+            self.assertEqual(b.refresh('dojo'),5)
+        old = b.parse_dojo(dojo())
+        old['date'] = (date(2026,12,18)-timedelta(days=1)).isoformat()
+        with patch('benchmarks.read_board',return_value=old):
+            with self.assertRaises(ValueError):
+                b.refresh('dojo')
+        with patch('benchmarks.read_board',side_effect=TimeoutError), self.assertRaises(TimeoutError):
+            b.refresh('dojo')
+        self.assertEqual(b.snapshots()['agent']['date'],'2026-12-18')
+        self.assertEqual(b.snapshots()['real']['rows'][0]['model'],'A')
+
+    def test_hydration_checks_id_preserves_notes_and_never_assigns_submitter_to_orgs(self):
+        import benchmarks as b
+        from discovery import item
+        p=item('Already here','https://arxiv.org/abs/2611.12345','2026-11-30','论文',arxiv='2611.12345')
+        pid,=db.store([p])
+        self.post(f'/api/papers/{pid}',{'saved':True, 'note':'personal'})
+        with patch('benchmarks.get_response') as query, patch('benchmarks.parse_response', return_value=[
+                dict(_id=aid,_version=1,title='Learned robotics',published='2026-11-19')
+                for aid in ('2611.23456','2611.99999')]):
+            papers=list(b.hydrate(['2611.12345','2611.23456','2611.23456','bad']))
+        self.assertEqual(query.call_args.kwargs['ids'], ['2611.23456'])
+        self.assertEqual([p['arxiv'] for p in papers],['2611.23456'])
+        self.assertEqual(papers[0]['orgs'],[])
+        self.assertEqual(db.paper(pid)['note'],'personal')
