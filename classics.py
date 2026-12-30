@@ -1,4 +1,5 @@
 """Index curated GitHub reading lists, enriching only missing records via arXiv."""
+from html import unescape
 import json
 import re
 
@@ -7,10 +8,17 @@ from aslite.arxiv import get_response, parse_response
 from aslite.net import fetch
 from discovery import from_arxiv, item
 
+COMPANION = 'chonghanqin/Awesome-Agentic-Robots'
+EMBODIED = 'NJUAgent/Awesome-Embodied-Agents'
+AGENTIC = 'YanjieZe/awesome-agentic-robotics'
+ROBOT_LISTS = (COMPANION, EMBODIED, AGENTIC)
 CATALOGS = {
     'keon/awesome-physical-ai': ('Physical AI', '具身智能'),
     'Psi-Robot/Awesome-VLA-Papers': ('VLA', '具身智能'),
     'xlite-dev/Awesome-LLM-Inference': ('LLM 推理优化', '推理优化'),
+    COMPANION: ('Agentic Robots · 综述配套清单', '具身智能'),
+    EMBODIED: ('Embodied Agents · 机器人方向', '具身智能'),
+    AGENTIC: ('Agentic Robotics · 近期 120 篇', '具身智能'),
 }
 ARXIV = re.compile(r'https?://(?:(?:www|browse|export)\.)?arxiv\.org/(?:abs|pdf)/(\d{4}\.\d{4,5})(?:v\d+)?\b', re.I)
 CODE = re.compile(r'https://github\.com/[\w.-]+/[\w.-]+(?:/[^\s)<>"\x27]*)?', re.I)
@@ -33,21 +41,41 @@ def label(prefix):
     return (name[1] if name else '', (title[1] or title[2]).strip() if title else '')
 
 
+def robot_title(repo, line, match):
+    if repo == COMPANION:
+        title = re.match(r'["\x27]>([^<]+)</a>', line[match.end():])
+    elif repo == EMBODIED:
+        title = re.search(r'\[([^\]]+)\]\($', line[:match.start()])
+    else:
+        title = re.match(r'\),\s*(.*?)(?:,\s*\[|\s+Task\s+·|$)', line[match.end():])
+    return unescape(title[1]).strip()[:500] if title else ''
+
+
 def parse(repo, markdown):
     records = {}
     for line in markdown.splitlines():
+        if repo == EMBODIED and not re.search(
+                r'robot|manipulation|navigation|locomotion|embodied (?:control|execution)|physical ai', line, re.I):
+            continue
         matches = list(ARXIV.finditer(line))
         if not matches:
             continue
         ids = {m[1] for m in matches}
         # Never assign one project's links to all papers on an ambiguous line.
-        alias, title = label(line[:matches[0].start()]) if len(ids) == 1 else ('', '')
+        alias, title = '', ''
+        if len(ids) == 1:
+            if repo in ROBOT_LISTS:
+                title = robot_title(repo, line, matches[0])
+            else:
+                alias, title = label(line[:matches[0].start()])
         for aid in sorted(ids):
             if aid not in records:
                 records[aid] = item(title or alias or 'arXiv ' + aid, 'https://arxiv.org/abs/' + aid,
                                     '', '论文', topics=[CATALOGS[repo][1]], arxiv=aid, version=0,
                                     classics=[repo], shortnames=[], catalog_only=True)
             paper = records[aid]
+            if title and paper['title'] == 'arXiv ' + aid:
+                paper['title'] = title
             if alias and alias not in paper['shortnames']:
                 paper['shortnames'].append(alias)
             if len(ids) == 1:
@@ -58,6 +86,8 @@ def parse(repo, markdown):
                         paper['links'][link] = '项目'
     if not records:
         raise ValueError('未识别到 arXiv 链接，请检查清单格式')
+    if repo == AGENTIC:
+        return [records[aid] for aid in sorted(records, reverse=True)[:120]]
     return records.values()
 
 
@@ -69,11 +99,11 @@ def read(repo):
 def pending():
     with db.database() as conn:
         rows = conn.execute("SELECT meta FROM papers WHERE json_extract(meta,'$.catalog_only')=1")
-        return sorted(json.loads(r[0])['arxiv'] for r in rows)
+        return sorted((json.loads(r[0])['arxiv'] for r in rows), reverse=True)
 
 
-def metadata():
-    ids = pending()
+def metadata(limit=None):
+    ids = pending()[:limit]
     missing = 0
     for offset in range(0, len(ids), 50):
         batch = ids[offset:offset + 50]
