@@ -964,7 +964,8 @@ async function addChoice() {
 async function act(action, el, p) {
   if (p && (p.arxiv || ['论文','技术报告'].includes(p.kind)) &&
       (state.view==='online' || (state.q && state.view!=='notes')) &&
-      (['detail','open','download','link'].includes(action) || (action==='save'&&!p.saved))) {
+      (['detail','open','download','link','seeReferences'].includes(action) ||
+        (action==='traceReview' && el.closest('article')) || (action==='save'&&!p.saved))) {
     api('interests',{action:'search_paper',pid:p.id}).catch(()=>{});
   }
   const entry = el.closest('[data-highlight]') || $('#entryText');
@@ -1094,6 +1095,8 @@ async function act(action, el, p) {
       await firstPage();
       break;
     case 'seeReferences': await changeResearch('references', el.dataset.seed); break;
+    case 'traceReview': await traceReview(el,false); break;
+    case 'removeTrace': await traceReview(el,true); break;
     case 'chooseModel':
       state.filters.model = state.filters.model === el.dataset.model ? '' : el.dataset.model;
       state.filters.relation = '';

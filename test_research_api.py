@@ -1,5 +1,7 @@
 from datetime import date
 import json
+from unittest.mock import patch
+from requests import ReadTimeout
 
 from aslite import db
 import benchmarks
@@ -151,3 +153,77 @@ class ResearchAPI(LibraryTest):
         plain=self.client.get('/api/papers',query_string={'q':'综述引用'}).json['items']
         self.assertEqual(plain[0]['id'],2)
         self.assertNotIn('reviewMatch',plain[0])
+
+    def test_explicit_review_trace_is_local_deduplicated_and_reversible(self):
+        import surveys
+        aid='2610.20009'
+        pid,=db.store([item('A survey of TAC robot navigation','https://arxiv.org/abs/'+aid,
+                            date.today().isoformat(),'论文',arxiv=aid,version=2)])
+        self.post(f'/api/papers/{pid}',{'note':'private note', 'saved':True})
+        url=f'/api/papers/{pid}/references'
+        original=surveys.snapshot()
+        status=self.client.get('/api/papers', query_string={'q':'TAC综述'}).json
+        self.assertTrue(status['items'][0]['canTrace'])
+        new=item('Robot navigation in the wild','https://arxiv.org/abs/2610.10009',
+                 date.today().isoformat(),'论文',arxiv='2610.10009')
+        with patch('surveys.daily_metrics', return_value={aid:{'work':'W321'}}), \
+                patch('surveys.references',return_value=('OpenAlex',['2610.10002','2610.10009'])) as refs, \
+                patch('surveys.hydrate',return_value=[new]) as hydrate:
+            for i in range(2):
+                result=self.post(url,{'action':'trace'})
+                self.assertEqual(result.status_code,200)
+                self.assertEqual(result.json['identified'],2)
+            self.assertEqual(refs.call_count,1)
+            self.assertNotIn('private note',str(refs.call_args))
+            self.assertEqual(hydrate.call_args.kwargs['limit'],50)
+        self.assertEqual(surveys.snapshot(),original)
+        self.assertNotIn('private note',str(surveys.traces()))
+        data=self.client.get(self.path+'&path=reviews').json['research']['reviews']
+        self.assertEqual(len(data),3)
+        trace=next(r for r in data if r.get('manual'))
+        self.assertEqual((trace['pid'],trace['count']),(pid,2))
+        self.assertNotIn('refs',trace)
+        results=self.client.get('/api/papers',query_string={'q':'TAC综述引用'}).json
+        self.assertEqual(results['total'],2)
+        self.assertEqual(len([e for e in results['items'][0]['evidence']
+                              if e.get('seed')==aid and e['kind']=='reference']),1)
+        # If the same review is chosen automatically later, never count it twice.
+        db.set_value('survey_refs',json.dumps(original+[surveys.traces()[0]]))
+        self.assertEqual(self.client.get(self.path+'&path=reviews').json['total'],3)
+        db.set_value('survey_refs',json.dumps(original))
+        self.assertEqual(self.post(url,{'action':'remove'}).status_code,200)
+        self.assertEqual(surveys.traces(),[])
+        self.assertTrue(db.paper(pid)['saved'])
+        self.assertEqual(db.paper(pid)['note'],'private note')
+        self.assertTrue(db.paper(8))
+        self.assertEqual(self.client.get(self.path+'&path=reviews').json['total'],2)
+
+    def test_trace_rejects_unknown_work_and_keeps_verified_references_on_metadata_timeout(self):
+        import surveys
+        url='/api/papers/5/references'
+        with patch('surveys.references',return_value=('arXiv',['2610.10001'])) as refs, \
+                patch('surveys.daily_metrics',return_value={}),patch('surveys.hydrate',side_effect=ReadTimeout):
+            self.assertEqual(self.post('/api/papers/1/references',{'action':'trace'}).status_code,400)
+            self.assertEqual(self.post(url,{'action':'guess'}).status_code,400)
+            self.assertEqual(self.post(url,[]).status_code,400)
+            refs.assert_not_called()
+            # An already automatic source stays eligible on removal of the manual trace.
+            result=self.post(url,{'action':'trace'})
+            self.assertTrue(result.json['partial'])
+            self.assertEqual(self.client.get(self.path+'&path=reviews').json['total'],2)
+            self.assertEqual(self.post(url,{'action':'remove'}).status_code,200)
+            self.assertEqual(self.client.get(self.path+'&path=reviews').json['total'],2)
+            self.assertEqual(surveys.traces(),[])
+
+    def test_automatic_and_manual_sources_use_the_newer_version_without_double_counting(self):
+        import surveys
+        original=surveys.snapshot()[0]
+        newer=dict(original,version=3,refs=['2610.10002'],pid=5)
+        db.set_value('review_trace_'+original['arxiv'],json.dumps(newer))
+        response=self.client.get(self.path+'&path=references&seed=2610.20001').json
+        self.assertEqual([p['id'] for p in response['items']],[2])
+        self.assertEqual(len(response['research']['reviews']),2)
+        self.assertTrue(response['research']['reviews'][0]['manual'])
+        with patch('surveys.hydrate',return_value=[]) as hydrate:
+            list(surveys.works())
+            self.assertNotIn('2610.10001',hydrate.call_args.args[0])

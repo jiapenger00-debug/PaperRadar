@@ -113,14 +113,7 @@ class Index:
     def __init__(self):
         self.catalogs = classics.labels()
         self.boards = benchmarks.snapshots()
-        self.reviews = []
-        subscribed = classics.review_ids()
-        for seed in surveys.snapshot():
-            if seed.get('curated') and seed['arxiv'] not in subscribed:
-                if seed.get('overview'):
-                    continue
-                seed = dict(seed,curated=False,quality=max(0,seed['quality']-surveys.CURATED_WEIGHT))
-            self.reviews.append(seed)
+        self.reviews = surveys.tracked()
         self.by_id = defaultdict(list)
         self.by_url = defaultdict(list)
         self.by_team = defaultdict(list)
@@ -169,7 +162,8 @@ class Index:
                       else 'https://openalex.org/'+seed.get('work',''))
             review = dict(seed=aid, date=seed['date'], quality=seed['quality'], topics=seed['topics'],
                           url='https://arxiv.org/abs/'+aid, title=seed['title'], via=seed['source'])
-            self.by_id[aid].append(dict(review,kind='review',label='方法梳理' if seed.get('overview') else '前沿综述'))
+            label = '手动追溯' if seed.get('manual') else '方法梳理' if seed.get('overview') else '前沿综述'
+            self.by_id[aid].append(dict(review,kind='review',label=label))
             ref = dict(review, kind='reference', label='综述引用 · '+seed['title'], url=source)
             for cited in set(seed['refs']) - {aid}:
                 anchor = seed.get('anchors',{}).get(cited)

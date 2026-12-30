@@ -4,6 +4,7 @@ from datetime import date
 import json
 from math import log1p
 import re
+import threading
 
 from bs4 import BeautifulSoup, SoupStrainer
 from requests import RequestException
@@ -39,6 +40,7 @@ MAX_SEEDS = 5
 MAX_AGE = 365
 CURATED_WEIGHT = .23
 OPENALEX = 'https://api.openalex.org/works'
+_trace_lock = threading.Lock()
 
 
 def is_review(p):
@@ -167,6 +169,91 @@ def snapshot():
     return json.loads(db.setting('survey_refs','[]'))
 
 
+def traces():
+    """Manually requested bibliographies are independent of the rotating shortlist."""
+    with db.database() as conn:
+        return [json.loads(r[0]) for r in conn.execute(
+            "SELECT value FROM settings WHERE key GLOB 'review_trace_*' ORDER BY key DESC")]
+
+
+def tracked():
+    """Use a single, version-consistent bibliography for each automatic or manual source."""
+    def version(record):
+        return record.get('version') or 0, record.get('checked','')
+
+    reviews, subscribed = {}, classics.review_ids()
+    for seed in snapshot():
+        if seed.get('curated') and seed['arxiv'] not in subscribed:
+            if seed.get('overview'):
+                continue
+            seed = dict(seed,curated=False,quality=max(0,seed['quality']-CURATED_WEIGHT))
+        reviews[seed['arxiv']] = seed
+    for entry in traces():
+        aid = entry['arxiv']
+        current = reviews.get(aid)
+        latest = current if current and version(current)>=version(entry) else entry
+        reviews[aid] = dict(latest,manual=True,pid=entry['pid'])
+    return list(reviews.values())
+
+
+def can_trace(p):
+    if (p['kind']!='论文' or p.get('catalog_only') or not is_review(p)
+            or not re.fullmatch(r'\d{4}\.\d{4,5}',p.get('arxiv') or '')):
+        return False
+    try:
+        return date.fromisoformat(p['date']) <= date.today()
+    except (ValueError, TypeError):
+        return False
+
+
+def _bibliography_record(seed,cached):
+    if (cached and (cached['source']!='arXiv' or 'anchors' in cached)
+            and cached.get('version')==seed.get('version')
+            and 0 <= (date.today()-date.fromisoformat(cached['checked'])).days < 7):
+        return dict(cached,**seed)
+    anchors = {}
+    source, refs = references(seed,anchors)
+    return dict(seed, checked=date.today().isoformat(), source=source, refs=refs,
+                anchors={r:anchors[r] for r in refs if r in anchors})
+
+
+def trace(p, action):
+    """Trace one local review, reading only the metadata needed for public lookups."""
+    aid = p.get('arxiv') or ''
+    if action not in ('trace','remove') or not re.fullmatch(r'\d{4}\.\d{4,5}',aid):
+        raise ValueError('请选择文库中的 arXiv 综述')
+    key = 'review_trace_'+aid
+    with _trace_lock:
+        if action=='remove':
+            with db.database() as conn:
+                conn.execute('DELETE FROM settings WHERE key=?',(key,))
+            return dict(seed=aid,removed=True)
+        if not can_trace(p):
+            raise ValueError('仅支持已补齐书目的 arXiv 综述')
+        cached = json.loads(db.setting(key,'null'))
+        seed = {k:p[k] for k in ('arxiv','date','title','version','topics','citations') if k in p}
+        try:
+            signal = daily_metrics([{'arxiv':aid}]).get(aid,{})
+        except (RequestException,ValueError,KeyError):
+            signal = {}
+        seed.update(signal)
+        if cached and cached.get('work'):
+            seed.setdefault('work', cached['work'])
+        ranked = select([dict(seed,summary=p.get('summary',''))],seed['topics'])
+        seed['quality'] = ranked[0]['quality'] if ranked else 0
+        record = _bibliography_record(seed,cached)
+        partial = False
+        try:
+            papers = list(hydrate(record['refs'], limit=50))
+        except (RequestException, ValueError, KeyError):
+            papers, partial = [], True
+        with db.database() as conn:
+            db.store(papers,connection=conn)
+            conn.execute('INSERT OR REPLACE INTO settings VALUES(?,?)',
+                         (key,json.dumps(dict(record,pid=p['id']))))
+        return dict(seed=aid,identified=len(record['refs']),partial=partial)
+
+
 def refresh():
     from picks import settings
     with db.database() as conn:
@@ -190,7 +277,6 @@ def refresh():
         aid = p['arxiv']
         previous = old.get(aid, {})
         p.update(signals.get(aid, {k:previous[k] for k in ('citations','work') if k in previous}))
-    today = date.today()
     keep, failed = [], 0
     ranked = select(candidates, topics, patterns, review_ids)
     for p in ranked[:MAX_SEEDS]:
@@ -198,16 +284,8 @@ def refresh():
         cached = old.get(aid)
         seed = {k:p[k] for k in ('arxiv','title','version','date','quality','work','citations',
                                  'topics','curated','overview') if k in p}
-        if (cached and (cached['source']!='arXiv' or 'anchors' in cached)
-                and cached.get('version') == seed.get('version')
-                and (today-date.fromisoformat(cached['checked'])).days < 7):
-            keep.append(dict(cached, **seed))
-            continue
         try:
-            anchors = {}
-            source, refs = references(seed, anchors)
-            keep.append(dict(seed, checked=today.isoformat(), source=source, refs=refs,
-                             anchors={r:anchors[r] for r in refs if r in anchors}))
+            keep.append(_bibliography_record(seed,cached))
         except (RequestException, ValueError, KeyError):
             failed += 1
             if cached:
@@ -237,4 +315,4 @@ def works():
     with db.database() as conn:
         known = {r[0] for r in conn.execute("""SELECT json_extract(meta,'$.arxiv') FROM papers
                  WHERE json_extract(meta,'$.classics') IS NOT NULL""")}
-    yield from hydrate(reference_order(snapshot(), known), limit=50)
+    yield from hydrate(reference_order(tracked(), known), limit=50)

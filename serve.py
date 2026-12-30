@@ -19,6 +19,7 @@ import classics
 import sync
 import evidence
 import benchmarks
+import surveys
 import similarity
 import picks
 import daily
@@ -171,6 +172,13 @@ def edit_research_list():
         abort(400,'请填写论文清单信息')
     repo,count = classics.change_subscription(request.json.get('repo'),request.json.get('action'))
     return jsonify(repo=repo,count=count)
+
+
+@app.post('/api/papers/<int:pid>/references')
+def trace_review(pid):
+    if not isinstance(request.json,dict):
+        abort(400,'请指定追溯操作')
+    return jsonify(surveys.trace(get_paper(pid),request.json.get('action')))
 
 
 @app.post('/api/sync')
@@ -328,6 +336,8 @@ def list_papers():
     for p in items:
         if 'evidence' not in p:
             p['evidence'] = index.links(p)
+        if not any(e['kind']=='review' for e in p['evidence']) and surveys.can_trace(p):
+            p['canTrace'] = True
     if view in ('focus', 'today'):
         for paper in items:
             if view == 'today' and not paper['orgs']:

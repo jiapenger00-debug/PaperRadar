@@ -3,6 +3,7 @@
 const researchPaths = {board:'评测榜单',reviews:'前沿综述',references:'综述引用',lists:'GitHub 清单'};
 const relations = {model:'本方案',family:'同系列',title:'标题匹配',team:'团队其他工作'};
 let boardExpanded = false;
+const tracingReviews = new Set();
 
 function matchSummary(row) {
   const parts = Object.keys(relations).filter(k=>row.matches[k])
@@ -72,9 +73,11 @@ function researchHeading() {
     const chosen = reviews.find(s=>s.arxiv===seed);
     panel += `<div class="research-toolbar research-source">
       <select data-field="seed" aria-label="来源综述"><option value="">全部综述 · 共同引用优先</option>
-        ${reviews.map(r=>`<option value="${h(r.arxiv)}" ${seed===r.arxiv?'selected':''}>${h(r.title)}</option>`).join('')}
+        ${reviews.map(r=>`<option value="${h(r.arxiv)}" ${seed===r.arxiv?'selected':''}>${r.manual?'手动追溯 · ':''}${h(r.title)}</option>`).join('')}
       </select>
       ${chosen?`<span>${chosen.count} 篇已关联 / ${chosen.identified} 个可核对编号</span>
+        ${chosen.manual?button('traceReview','RefreshCw','继续追溯',`data-pid="${chosen.pid}" class="outline" title="补齐下一批书目，超过 7 天会重新检查引用"`)+
+          button('removeTrace','X','移除追溯',`data-pid="${chosen.pid}" title="仅移除手动追溯，文章和笔记会保留"`):''}
         ${externalResearchLink('https://arxiv.org/abs/'+chosen.arxiv,'读原综述')}`:
         '<span>按引用该工作的不同综述数量排序，只列出已收录且方向相关的文献。</span>'}
     </div>`;
@@ -89,7 +92,7 @@ function researchHeading() {
       <p class="research-copy list-hint">优先显示被多份清单收录的论文。${state.info.counts.pending?
         `还有 ${state.info.counts.pending} 篇书目信息待补全，可点「更新全部清单」或等待每日同步。`:''}</p>`;
   } else if (path==='reviews' && reviews.length) {
-    panel += '<p class="research-copy">从近一年综述中综合时效、引用、社区热度与研究方向选取，点击「查看引用」继续追溯原始论文。</p>';
+    panel += '<p class="research-copy">自动选取近一年时效、热度与研究方向匹配的综述。手动追溯的文章另行保留，点「查看引用」核对原始工作。</p>';
   }
   return panel;
 }
@@ -159,7 +162,7 @@ function researchLine(p) {
   const events=p.evidence||[];
   const match=p.reviewMatch;
   const field={title:'标题命中',abstract:'摘要提及',metadata:'文献信息匹配',list:'仅清单匹配'}[match?.field];
-  if (!events.length) return field?`<div class="research-line">${icons('Search')}${h(field)}</div>`:'';
+  if (!events.length && !field && !p.canTrace) return '';
   const details=state.view==='research';
   const refs=events.filter(e=>e.kind==='reference');
   const groups=events.filter(e=>e.kind==='list');
@@ -175,18 +178,40 @@ function researchLine(p) {
     if (refs.length>match.seeds.length) labels.push(`另有 ${refs.length-match.seeds.length} 篇综述引用`);
   } else if (refs.length) labels.push(`${refs.length} 篇综述引用`);
   if (groups.length && (details || groups.length>1)) labels.push(`${groups.length} 份清单收录`);
-  if (review) labels.unshift((review.curated?'订阅清单 · ':'')+(review.overview?'方法梳理 · ':'')+
+  if (review) labels.unshift((review.manual?'手动追溯 · ':'')+(review.curated?'订阅清单 · ':'')+(review.overview?'方法梳理 · ':'')+
     `${review.source} · 识别到 ${review.identified} 个文献编号`+
     (review.citations==null?'':` · OpenAlex 被引 ${review.citations} 次`));
   if (seed && !details)labels.unshift(seed.label);
   if (!details && p.pick)labels.length=0;
   if (field) labels.unshift(field);
   else if (match?.seeds && !labels.length) labels.push(`${match.seeds.length} 篇相关综述引用`);
-  if (!labels.length && !seed)return '';
+  if (!labels.length && !seed && !p.canTrace)return '';
   return `<div class="research-line">
-    ${labels.length?`<details><summary>${icons('Link2')}${h(labels.join(' · '))}</summary>${evidenceLinks(p)}</details>`:''}
+    ${!events.length?h(field||''):labels.length?`<details><summary>${icons('Link2')}${h(labels.join(' · '))}</summary>${evidenceLinks(p)}</details>`:''}
     ${seed?button('seeReferences','ArrowRight',review?`查看引用 · ${review.count} 篇`:'查看引用',`data-seed="${h(seed.seed)}"`):''}
+    ${p.canTrace?button('traceReview','ArrowRight','追溯引用',`data-pid="${p.id}" title="查询公开参考文献，保留在本机研究线索中"`):''}
   </div>`;
+}
+
+async function traceReview(el,remove) {
+  const pid=Number(el.dataset.pid);
+  if(!pid || tracingReviews.has(pid)) return;
+  const original=el.innerHTML, token=seq, query=$('#query').value;
+  tracingReviews.add(pid);
+  el.disabled=true;
+  el.textContent=remove?'正在移除…':'正在追溯…';
+  try {
+    const data=await api('papers/'+pid+'/references',{action:remove?'remove':'trace'});
+    if (token===seq && query===$('#query').value && !modal.open) {
+      await changeResearch('references',remove?'':data.seed,true);
+    }
+    toast(remove?'已移除手动追溯，文献与笔记已保留':data.partial?
+      '已保留可核对的引用，书目暂未补齐，可稍后继续追溯':
+      `已追溯 ${data.identified} 个文献编号，可在「研究线索 → 综述引用」查看`);
+  } finally {
+    tracingReviews.delete(pid);
+    if(el.isConnected){el.disabled=false;el.innerHTML=original;}
+  }
 }
 
 function researchEmpty() {
@@ -201,10 +226,14 @@ function researchEmpty() {
     <strong>文库里还没有可核对的关联文献</strong>
     ${externalResearchLink(model.url,'查看方案资料')}
     ${button('searchModel','Globe','多源搜索 '+model.model,`data-model="${h(model.model)}"`)}</div>`;
+  if(path==='references' && reviews.some(r=>r.arxiv===state.filters.seed && !r.count)) {
+    return '<div class="empty research-empty"><strong>已找到编号，暂无方向相符的本地论文</strong>'+
+      '<p>先补全书目，再核对与综述主题相关的条目。也可以点「读原综述」查看全部参考文献。</p></div>';
+  }
   return '';
 }
 
-async function changeResearch(path,seed='') {
+async function changeResearch(path,seed='',withState=false) {
   const track=state.research?.track||'';
   clearTimeout(searchTimer);
   clearTimeout(learnTimer);
@@ -216,6 +245,7 @@ async function changeResearch(path,seed='') {
   state.filters.track=track;
   if (seed) state.filters.seed=seed;
   state.sort='rank';
-  await firstPage();
+  state.page=0;
+  await refresh(withState);
   if(seed) window.scrollTo(0,0);
 }

@@ -35,7 +35,8 @@ def run(folder):
             return r.fulfill(json={'done':True,'status':{},'items':[]})
         if url.path=='/api/paper-summaries':
             return r.fulfill(json={'items':{},'configured':False})
-        assert r.request.method=='GET' or url.path in ('/api/research/lists','/api/interests'), url.path
+        assert (r.request.method=='GET' or url.path in ('/api/research/lists','/api/interests')
+                or url.path.endswith('/references')), url.path
         with app.test_client() as client:
             with client.open(url.path+'?'+url.query,method=r.request.method,
                              headers={'Content-Type':'application/json','X-Radar':'1'},
@@ -135,6 +136,20 @@ def run(folder):
         page.click('[data-action=seeReferences]')
         expect(page.locator('#title')).to_have_text('研究线索')
         expect(page.locator('[data-field=seed]')).to_have_value('2611.20001')
+        db.store([item('A survey of dexterous robots','https://arxiv.org/abs/2611.20002',today,
+                       '论文',arxiv='2611.20002',version=1)])
+        page.click('[data-view=discover]')
+        page.fill('#query','dexterous 综述')
+        with patch('surveys.daily_metrics',return_value={}), \
+                patch('surveys.references',return_value=('arXiv',['2611.12345'])), \
+                patch('surveys.hydrate',return_value=[]):
+            page.get_by_role('button',name='追溯引用',exact=True).click()
+            expect(page.locator('[data-field=seed]')).to_have_value('2611.20002')
+            expect(page.locator('#results h2')).to_have_text(['DexAgent: Robot dexterity'])
+            expect(page.locator('.research-source')).to_contain_text('手动追溯')
+            page.get_by_role('button',name='移除追溯',exact=True).click()
+            expect(page.locator('[data-field=seed]')).to_have_value('')
+            expect(page.locator('[data-field=seed] option')).to_have_count(2)
         page.click('[data-path=board]')
         page.select_option('[data-field=track]','agent')
         expect(page.locator('.board-row').first).to_contain_text('DexAgent')
