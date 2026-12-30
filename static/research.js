@@ -160,6 +160,7 @@ function researchLine(p) {
     (e.track===state.research.track && (!state.filters.model || e.model===state.filters.model)
       && (!state.filters.relation || e.kind===state.filters.relation))));
   const review=details && state.research.reviews.find(r=>r.arxiv===p.arxiv);
+  const seed=events.find(e=>e.kind==='review');
   const labels=[];
   if (board) labels.push(board.label + (board.kind==='model'?' · 本方案':''));
   if (refs.length) labels.push(`${refs.length} 篇综述引用`);
@@ -167,10 +168,12 @@ function researchLine(p) {
   if (review) labels.unshift((review.curated?'订阅清单 · ':'')+(review.overview?'方法梳理 · ':'')+
     `${review.source} · 识别到 ${review.identified} 个文献编号`+
     (review.citations==null?'':` · OpenAlex 被引 ${review.citations} 次`));
-  if (!details && (p.pick || !labels.length)) return '';
+  if (seed && !details)labels.unshift(seed.label);
+  if (!details && p.pick)labels.length=0;
+  if (!labels.length && !seed)return '';
   return `<div class="research-line">
     ${labels.length?`<details><summary>${icons('Link2')}${h(labels.join(' · '))}</summary>${evidenceLinks(p)}</details>`:''}
-    ${review?button('seeReferences','ArrowRight',`查看引用 · ${review.count} 篇`,`data-seed="${h(review.arxiv)}"`):''}
+    ${seed?button('seeReferences','ArrowRight',review?`查看引用 · ${review.count} 篇`:'查看引用',`data-seed="${h(seed.seed)}"`):''}
   </div>`;
 }
 
@@ -190,8 +193,12 @@ function researchEmpty() {
 }
 
 async function changeResearch(path,seed='') {
-  const track=state.research.track;
+  const track=state.research?.track||'';
+  clearTimeout(searchTimer);
+  clearTimeout(learnTimer);
   resetFilters();
+  state.folder=null;
+  state.view='research';
   state.scope='local';
   state.filters.path=path;
   state.filters.track=track;

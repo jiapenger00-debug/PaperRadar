@@ -84,3 +84,36 @@ class ResearchAPI(LibraryTest):
         self.assertEqual(data['total'],0)
         self.assertEqual(data['research']['boards'],{})
         self.assertEqual(data['research']['reviews'],[])
+
+    def test_review_queries_find_reviews_not_their_references_in_both_searches(self):
+        for q in ('机器人综述','robot综述','Robot 的最新综述','robot survey','robot 综述','robot reviews'):
+            with self.subTest(q=q):
+                data=self.client.get('/api/papers',query_string={'q':q}).json
+                self.assertEqual({p['id'] for p in data['items']},{5,6})
+                self.assertEqual({p['_pid'] for p in search_sources.local(q)},{5,6})
+        self.assertEqual(search_sources.expand('robot综述'),'robot survey')
+        references=self.client.get('/api/papers',query_string={'q':'robot 综述引用'}).json
+        self.assertEqual({p['id'] for p in references['items']},{1,2})
+        self.assertEqual(self.client.get('/api/papers',query_string={'q':'unrelated 综述'}).json['total'],0)
+
+    def test_alias_and_local_collection_give_a_review_context_without_exporting_aliases(self):
+        db.set_value('interest_keywords',json.dumps(['robot imitation']))
+        db.set_value('interest_keyword_details',json.dumps({'robot imitation':{'aliases':['ROIM']}}))
+        q='ROIM综述'
+        self.assertEqual(search_sources.expand(q),'ROIM survey')
+        self.assertEqual([p['_pid'] for p in search_sources.local(q)],[5])
+        self.assertEqual([p['id'] for p in self.client.get('/api/papers',query_string={'q':q}).json['items']],[5])
+        db.set_value('learn_interests','0')
+        self.assertFalse(search_sources.local(q))
+        repo='samples/Awesome-ROIM'
+        papers, sections=classics.custom_records(repo,'## Surveys\n[About robotics](https://arxiv.org/abs/2610.20002)')
+        classics._change(repo,'add',papers,sections)
+        self.assertEqual([p['_pid'] for p in search_sources.local(q)],[6])
+        self.assertEqual([p['_pid'] for p in search_sources.local('ROIM综述引用')],[2])
+
+    def test_short_acronyms_are_complete_words_in_survey_search(self):
+        db.store([item('A survey of tactical robot arms','https://arxiv.org/abs/2612.91111','2026-12-02',
+                       '论文',arxiv='2612.91111'),
+                  item('A survey of TAC agents','https://arxiv.org/abs/2612.91112','2026-12-01',
+                       '论文',arxiv='2612.91112')])
+        self.assertEqual([p['arxiv'] for p in search_sources.local('TAC综述')],['2612.91112'])

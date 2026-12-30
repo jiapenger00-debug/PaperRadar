@@ -7,7 +7,7 @@ import re
 from aslite import db
 import benchmarks
 import classics
-from discovery import PATTERNS
+from discovery import PATTERNS, search_rank, search_text
 import surveys
 
 
@@ -20,6 +20,65 @@ def link_text(events):
     return ' '.join(' '.join([e['label'], e.get('team',''), e.get('model',''), e.get('seed',''),
                               e.get('repo',''), benchmarks.TRACKS[e['track']][0] if 'track' in e else ''])
                     for e in events)
+
+
+class ReviewQuery:
+    """A request for surveys should not match every paper with a citation badge."""
+    _suffix = re.compile(r'(?:的\s*)?(?:(?:最新|热门|近期|前沿)\s*)?(?:综述|文献回顾)(引用|参考文献)?(?:论文)?$'
+                         r'|(?:^|\s)(?:surveys?|(?:literature )?reviews?)$', re.I)
+
+    def __init__(self, query):
+        from search_sources import expand
+        q = query.strip()
+        match = self._suffix.search(q)
+        self.active = bool(match)
+        if not match:
+            return
+        self.references = bool(match[1])
+        subject = q[:match.start()].strip()
+        self.terms = [search_text(s).split() for s in dict.fromkeys((subject,expand(subject)))]
+        self.aliases = [pattern for pattern in surveys.keywords() if pattern.fullmatch(subject)]
+        if not self.aliases and re.fullmatch(r'[A-Z]{2,5}',subject):
+            self.aliases = [re.compile(r'(?<!\w)'+subject+r'(?!\w)',re.I)]
+        self.sections = defaultdict(list)
+        if self.references:
+            for repo,info in classics.subscriptions().items():
+                for aid in info.get('reviews',[]):
+                    self.sections[aid].append(repo)
+
+    def score(self, paper, events):
+        seed = next((e for e in events if e['kind']=='review'),None)
+        refs = [e for e in events if e['kind']=='reference']
+        if self.references:
+            if not refs:
+                return 0
+            # Filter on the citing reviews. A cited work need not use a later term.
+            parents = (' '.join((e['title'],e['seed'],*e['topics'],*self.sections[e['seed']])) for e in refs)
+            if self.terms[0] and not any(self._match(parent) for parent in parents):
+                return 0
+            return 1+len(refs)
+        if not seed and not surveys.is_review(paper):
+            return 0
+        context = link_text([e for e in events if e['kind']=='list'])
+        # Include the public collection names, never note text or another review's title.
+        source = dict(paper, note='')
+        relevance = 0 if self.aliases else max(search_rank(source,terms,context) for terms in self.terms)
+        for pattern in self.aliases:
+            if pattern.search(paper['title']):
+                relevance = max(relevance, 18)
+            elif pattern.search(paper['summary']):
+                relevance = max(relevance, 2)
+            elif pattern.search(context):
+                relevance = max(relevance, 1)
+        if self.terms[0] and not relevance:
+            return 0
+        return 1 + relevance + (seed['quality'] if seed else 0)
+
+    def _match(self, text):
+        if self.aliases:
+            return any(pattern.search(text) for pattern in self.aliases)
+        normalized = search_text(text)
+        return any(all(t in normalized for t in terms) for terms in self.terms)
 
 
 def _age(stamp):

@@ -35,7 +35,7 @@ def run(folder):
             return r.fulfill(json={'done':True,'status':{},'items':[]})
         if url.path=='/api/paper-summaries':
             return r.fulfill(json={'items':{},'configured':False})
-        assert r.request.method=='GET' or url.path=='/api/research/lists', url.path
+        assert r.request.method=='GET' or url.path in ('/api/research/lists','/api/interests'), url.path
         with app.test_client() as client:
             with client.open(url.path+'?'+url.query,method=r.request.method,
                              headers={'Content-Type':'application/json','X-Radar':'1'},
@@ -119,6 +119,12 @@ def run(folder):
         expect(page.locator('.custom-list')).to_have_count(0)
         expect(page.locator('[data-field=catalog]')).to_have_value('')
         page.keyboard.press('Escape')
+        page.click('[data-view=discover]')
+        page.fill('#query','机器人综述')
+        expect(page.locator('#results h2')).to_have_text(['Robot control: A recent survey'])
+        page.click('[data-action=seeReferences]')
+        expect(page.locator('#title')).to_have_text('研究线索')
+        expect(page.locator('[data-field=seed]')).to_have_value('2611.20001')
         page.click('[data-path=board]')
         page.select_option('[data-field=track]','agent')
         expect(page.locator('.board-row').first).to_contain_text('DexAgent')

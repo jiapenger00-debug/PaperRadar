@@ -275,6 +275,7 @@ def list_papers():
             start = (date.today() - timedelta(days=days - 1)).isoformat()
             end = date.today().isoformat()
     terms = search_text(args.get('q', '')).split()
+    review_query = evidence.ReviewQuery(args.get('q',''))
     selected = []
     for p in entries:
         if args.get('org') and args['org'] not in p['orgs']:
@@ -289,7 +290,8 @@ def list_papers():
             continue
         if view != 'notes':
             links = (p['evidence'] if 'evidence' in p else index.links(p)) if terms else []
-            p['score'] = search_rank(p, terms, evidence.link_text(links))
+            p['score'] = (review_query.score(p,links) if review_query.active else
+                          search_rank(p, terms, evidence.link_text(links)))
             if terms and not p['score']:
                 continue
         selected.append(p)

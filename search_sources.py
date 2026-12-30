@@ -15,7 +15,8 @@ TERMS = {'具身智能':'embodied AI','具身':'embodied','大模型':'large lan
          '机器人':'robot','推理优化':'inference optimization','训练优化':'training efficiency',
          '灵巧手':'dexterous hand','多模态':'multimodal','智能体':'agent','量化':'quantization',
          '视觉语言大模型':'vision language model','推理加速':'inference acceleration',
-         '强化学习':'reinforcement learning','算法':'algorithm','自动驾驶':'autonomous driving'}
+         '强化学习':'reinforcement learning','算法':'algorithm','自动驾驶':'autonomous driving',
+         '综述':'survey','文献回顾':'literature review'}
 for line in db.resource('glossary.txt').read_text('utf8').splitlines():
     if ' = ' in line:
         en, zh = line.split(' = ', 1)
@@ -179,11 +180,17 @@ def web(q):
 def local(q):
     import evidence
     index = evidence.Index()
+    review_query = evidence.ReviewQuery(q)
     queries = {q,expand(q)}
     ranked = []
     with db.database() as conn:
         for row in conn.execute('SELECT id,meta FROM papers'):
             p = json.loads(row['meta'])
+            if review_query.active:
+                score = review_query.score(p,index.links(p))
+                if score:
+                    ranked.append((score,p['date'],dict(p,_pid=row['id'])))
+                continue
             title = ' '.join([p['title'], *p.get('shortnames',[]),*p['orgs']])
             text = ' '.join([title,p['summary'],p['authors'],*p['topics'],*p['links'],
                              evidence.link_text(index.links(p))])
