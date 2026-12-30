@@ -106,6 +106,31 @@ class Boards(unittest.TestCase):
 
 
 class BoardCache(LibraryTest):
+    def test_public_evaluation_code_stays_separate_from_publication_evidence(self):
+        import benchmarks as b
+        data=dojo()
+        data['sim'][1].update(model='Galbot-RUA')
+        data['sim'][2].update(model='Galbot-RUA-Preview')
+        data['realworld'][0].update(model='Pi-05')
+        db.set_value('board_dojo',json.dumps(b.parse_dojo(data)))
+        markdown = ('| [Galbot_RUA](policy/Galbot_RUA/README.md) | [π0.5](policy/Pi_05/README.md) |\n'
+                    '| [Act](https://unrelated.site/fake) | [Hop](policy/../README.md) |\n'
+                    '| [Amb-1](policy/A/README.md) | [Amb_1](policy/B/README.md) |')
+        with patch('benchmarks.fetch') as get:
+            get.return_value.content=markdown.encode()
+            self.assertEqual(b.refresh_adapters(),2)
+            get.assert_called_once()
+            rows=b.snapshots()
+            first=rows['agent']['rows'][0]
+            self.assertEqual(first['papers'],[])
+            self.assertEqual(first['adapter'],'https://github.com/XPolicyLab/XPolicyLab/tree/main/policy/Galbot_RUA')
+            self.assertFalse(rows['sim']['rows'][0].get('adapter'))
+            self.assertTrue(rows['real']['rows'][1]['adapter'].endswith('/Pi_05'))
+            get.return_value.content=b'Source no longer available'
+            with self.assertRaises(ValueError):
+                b.refresh_adapters()
+            self.assertEqual(b.snapshots(),rows)
+
     def test_short_retry_after_is_honored_once_and_long_delay_returns_immediately(self):
         import benchmarks as b
         response=Response()

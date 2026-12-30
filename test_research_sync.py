@@ -17,7 +17,7 @@ class ResearchJobs(LibraryTest):
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)
         self.stack.enter_context(patch.dict(sync.progress, running=True, done=0, total=0, error=''))
-        for name in ('refresh','refresh_team','refresh_affiliations','works','find_models'):
+        for name in ('refresh','refresh_team','refresh_affiliations','refresh_adapters','works','find_models'):
             self.stack.enter_context(patch.object(benchmarks, name, return_value=2 if name.startswith('refresh') else []))
         for name in ('discover','refresh','works'):
             self.stack.enter_context(patch.object(surveys, name, return_value=1 if name=='refresh' else []))
@@ -35,6 +35,7 @@ class ResearchJobs(LibraryTest):
         self.assertEqual(db.setting('last_sync'),'')
         self.assertEqual({c.args[0] for c in classics.read.call_args_list},set(classics.ROBOT_LISTS))
         self.assertEqual(benchmarks.refresh.call_count,2)
+        benchmarks.refresh_adapters.assert_called_once()
         surveys.refresh.assert_called_once()
         surveys.works.assert_called_once()
         self.assertEqual(sync.sources()['RoboDojo']['count'],2)
@@ -55,6 +56,7 @@ class ResearchJobs(LibraryTest):
         self.assertFalse(sync.start(research_only=True))
         sync.sync(classics_only=True)
         benchmarks.refresh.assert_not_called()
+        benchmarks.refresh_adapters.assert_not_called()
         surveys.refresh.assert_not_called()
         self.assertEqual(sync.status()['done'],sync.status()['total'])
         with patch('sync.start',return_value=True) as start:

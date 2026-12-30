@@ -64,6 +64,8 @@
 
 ### GitHub 论文集
 
+更新榜单时会单独读取 [XPolicyLab 的评测代码索引](https://github.com/XPolicyLab/XPolicyLab)。只关联名称相符或已有核对记录的方案，跳过指向多个目录的歧义项。评测代码链接与原始论文分别展示，代码目录本身不会证明作者归属，也不会提高榜单得分。
+
 在原有三份清单之外，新增 [Agentic Robots 综述配套清单](https://github.com/chonghanqin/Awesome-Agentic-Robots)、[Embodied Agents 的机器人相关条目](https://github.com/NJUAgent/Awesome-Embodied-Agents) 和 [Agentic Robotics 近期 120 篇](https://github.com/YanjieZe/awesome-agentic-robotics)。自选仓库读取默认分支的公开 README，按 arXiv 编号去重，不执行仓库代码。自选列表的综述栏目优先，单个仓库最多保留 500 篇。缺失元数据的记录等待 arXiv 补全，在此之前不会因为收录次数获得线索加分。
 
 ### 从近期综述查找原始工作

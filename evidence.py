@@ -134,6 +134,8 @@ class Index:
                 base = dict(track=key, rank=row['rank'], team=team, model=model, date=board['date'],
                             board=board['url'], url=row['url'] or board['url'])
                 direct = dict(base, kind='model', label=label)
+                if row.get('adapter'):
+                    direct['adapter'] = row['adapter']
                 if row['url'] and model in benchmarks.REPORTS:
                     self.by_url[row['url']].append(direct)
                 for aid in row['papers']:

@@ -66,6 +66,7 @@ function researchHeading() {
             `<option value="${key}" ${relation===key?'selected':''}>${name}</option>`).join('')}
         </select>
         <span>${selected?h(matchSummary(selected)):'点击方案筛选 · 团队作品不代表该方案的评测结果'}</span>
+        ${externalResearchLink(selected?.adapter,'评测代码')}
       </div>`;
   } else if (path==='references' && reviews.length) {
     const chosen = reviews.find(s=>s.arxiv===seed);
@@ -94,7 +95,7 @@ function researchHeading() {
 }
 
 function researchSource(name) {
-  return /^(RoboDojo|RoboTwin|榜单团队 · |OpenAlex · 榜单机构|综述 · |arXiv · (前沿综述|新上榜模型|榜单关联论文|综述引用论文|经典论文)|GitHub · (Agentic|Embodied|自选))/.test(name);
+  return /^(RoboDojo|RoboTwin|XPolicyLab|榜单团队 · |OpenAlex · 榜单机构|综述 · |arXiv · (前沿综述|新上榜模型|榜单关联论文|综述引用论文|经典论文)|GitHub · (Agentic|Embodied|自选))/.test(name);
 }
 
 function manageLists() {
@@ -149,6 +150,7 @@ function evidenceLinks(p) {
     if(e.kind==='list' && match?.repos?.includes(e.repo)) label='主题清单 · '+label;
     if(e.kind==='team') label+=` · ${e.model} · ${e.via||'作者单位'}`;
     return `<div>${externalResearchLink(e.url,label)}
+      ${externalResearchLink(e.adapter,'评测代码')}
       ${e.board && e.url!==e.board?externalResearchLink(e.board,'榜单'):''}</div>`;
   }).join('')}</div>`;
 }

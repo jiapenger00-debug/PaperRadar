@@ -82,6 +82,35 @@ TEAM_PAPERS = {'Riemann Dynamics': ('2612.28879','2608.27033')}
 PROFILES = {'GALBOT': 'Galbot', 'GigaAI': 'open-gigaai', 'DeepCybo': 'DeepCybo',
             'Shanghai AI Lab': 'InternRobotics'}
 WALL_INDEX = 'https://raw.githubusercontent.com/X-Square-Robot/wall-x/HEAD/README.md'
+ADAPTER_INDEX = 'https://raw.githubusercontent.com/XPolicyLab/XPolicyLab/main/README.md'
+ADAPTER_ROOT = 'https://github.com/XPolicyLab/XPolicyLab/tree/main/policy/'
+# Known spelling differences verified against the individual adapter READMEs.
+ADAPTER_NAMES = {'Pi-05':'π0.5', 'InternW0-Δ':'InternW0_delta', 'GROOT-N1.7':'GR00T-N1.7',
+                 'GalaxeaVLA (G0)':'G0', 'PrismWAM*':'PrismWAM'}
+
+
+def _adapter_key(text):
+    return re.sub(r'[\s_-]+', '', text.casefold())
+
+
+def refresh_adapters():
+    """Read only the public directory index. Never follow README URLs or execute code."""
+    data = fetch(ADAPTER_INDEX, timeout=(4,8)).content
+    if len(data) > 2_000_000:
+        raise ValueError('评测代码目录过大，保留上次结果')
+    options = {}
+    pattern = re.compile(r'\[([^\]\n]{1,140})\]\((?:\./)?policy/([A-Za-z0-9][A-Za-z0-9_.-]{0,99})/README\.md\)')
+    for line in data.decode('utf-8-sig').splitlines():
+        if line.lstrip().startswith('|'):
+            for label, folder in pattern.findall(line):
+                key = _adapter_key(label)
+                if key and folder != 'demo_policy':
+                    options.setdefault(key, set()).add(folder)
+    result = {name:next(iter(paths)) for name,paths in options.items() if len(paths)==1}
+    if not result:
+        raise ValueError('未识别到评测代码目录，保留上次结果')
+    db.set_value('board_adapters',json.dumps(result))
+    return len(result)
 
 
 def _number(value):
@@ -206,10 +235,16 @@ def refresh(name):
 
 def snapshots():
     result = {}
+    adapters = json.loads(db.setting('board_adapters','{}'))
     for name in ('dojo', 'twin'):
         data = json.loads(db.setting('board_' + name, '{}'))
         for key, rows in data.get('tracks', {}).items():
             title, metric, url = TRACKS[key]
+            for row in rows:
+                name_on_board = row['model']
+                folder = adapters.get(_adapter_key(ADAPTER_NAMES.get(name_on_board, name_on_board)))
+                if folder:
+                    row['adapter'] = ADAPTER_ROOT + folder
             result[key] = dict(date=data['date'], rows=rows, title=title, metric=metric, url=url)
     return result
 

@@ -209,6 +209,7 @@ def sync(backfill=False, classics_only=False, research_only=False):
             return
         jobs.extend([('RoboDojo', lambda: benchmarks.refresh('dojo')),
                      ('RoboTwin 2.0', lambda: benchmarks.refresh('twin')),
+                     ('XPolicyLab · 评测代码', benchmarks.refresh_adapters),
                      ('arXiv · 前沿综述', surveys.discover)])
         expansion = [('榜单团队 · ' + team, lambda name=team: benchmarks.refresh_team(name))
                      for team in (*benchmarks.PROFILES, 'X Square Robot')]

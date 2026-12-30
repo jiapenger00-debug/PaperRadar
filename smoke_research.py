@@ -67,6 +67,9 @@ def run(folder):
         snap=benchmarks.parse_dojo(data)
         snap['tracks']['agent'][0]['papers']=['2611.12345']
         db.set_value('board_dojo',json.dumps(snap))
+        with patch('benchmarks.fetch') as get:
+            get.return_value.content=b'| [DexAgent](policy/DexAgent/README.md) |'
+            benchmarks.refresh_adapters()
         db.set_value('survey_refs',json.dumps([dict(arxiv='2611.20001',quality=.83,topics=['具身智能'],
             date=today,checked=today,source='arXiv',version=1,title='Robot control: A recent survey',
             citations=8,refs=['2611.12345'])]))
@@ -87,12 +90,15 @@ def run(folder):
         expect(page.locator('#results article')).to_have_count(2)
         expect(page.locator('.board-filter')).to_contain_text('本方案 1 篇')
         expect(page.locator('.board-filter')).to_contain_text('团队其他工作 1 篇')
+        expect(page.locator('.board-filter').get_by_role('link',name='评测代码')).to_have_attribute(
+            'href','https://github.com/XPolicyLab/XPolicyLab/tree/main/policy/DexAgent')
         page.select_option('[data-field=relation]','model')
         expect(page.locator('#results h2')).to_have_text(['DexAgent: Robot dexterity'])
         page.select_option('[data-field=relation]','team')
         expect(page.locator('#results h2')).to_have_text(['Robot planning'])
         page.select_option('[data-field=track]','sim')
         expect(page.locator('.board-row').first).to_contain_text('First')
+        expect(page.locator('.board-filter').get_by_role('link',name='评测代码')).to_have_count(0)
         page.click('[data-path=reviews]')
         expect(page.locator('#results h2')).to_have_text(['Robot control: A recent survey'])
         page.click('[data-action=seeReferences]')
