@@ -145,7 +145,9 @@ def rank(library, selected, focus, daily, personal=False, index=None):
         saved_count = sum(bool(saved) for _, _, _, saved in records)
         related = similarity.scores(records)
     peak = max((v for v, _ in related.values()), default=0)
-    profile = Profile(library)
+    index = index or evidence.Index()
+    follow_teams = prefs['weights']['evidence'] and prefs['weights']['org']
+    profile = Profile(library, team_lookup=index.traced_teams if follow_teams else None)
     if daily or personal:
         selected[:] = [p for p in selected if profile.votes.get(p['id'])!=-1]
     for p in selected:

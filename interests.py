@@ -160,7 +160,8 @@ def strongest(values,limit=8):
 
 
 class Profile:
-    def __init__(self,library,inspect=False):
+    def __init__(self,library,inspect=False,team_lookup=None):
+        self.team_lookup=team_lookup
         self.enabled=db.setting('learn_interests','1')=='1'
         self.strength=int(db.setting('interest_strength','40'))
         self.votes={}
@@ -215,7 +216,8 @@ class Profile:
             if kind=='search_paper':
                 self.search_ids.add(pid)
                 if len(self.search_papers)<24:
-                    self.search_papers.append((lookup[pid],entities(lookup[pid]),weight/WEIGHTS[kind]))
+                    teams=team_lookup(lookup[pid]) if team_lookup else {}
+                    self.search_papers.append((lookup[pid],entities(lookup[pid]),teams,weight/WEIGHTS[kind]))
             if inspect:
                 topics=([name for name,pattern in PATTERNS.items() if pattern.search(title)]
                         if query else lookup[pid]['topics'])
@@ -299,11 +301,13 @@ class Profile:
         if not self.search_papers or p['id'] in self.search_ids:
             return
         authors,orgs=entities(p)
+        teams=(self.team_lookup(p) if self.team_lookup else {}) | orgs
         best=0
         reasons=[]
-        for seed,(seed_authors,seed_orgs),recency in self.search_papers:
+        for seed,(seed_authors,seed_orgs),seed_teams,recency in self.search_papers:
             shared_authors=authors.keys() & seed_authors.keys()
             shared_orgs=orgs.keys() & seed_orgs.keys()
+            shared_teams=(teams.keys() & (seed_orgs.keys() | seed_teams.keys())) - shared_orgs
             seed_vector=self.vectors[seed['id']]
             similarity=sum(value*seed_vector.get(term,0) for term,value in vector.items())
             detail=[]
@@ -311,10 +315,13 @@ class Profile:
                 detail.append('同作者 · '+ '、'.join(authors[k] for k in sorted(shared_authors)[:2]))
             if shared_orgs:
                 detail.append('同机构 · '+ '、'.join(orgs[k] for k in sorted(shared_orgs)[:2]))
+            elif shared_teams:
+                detail.append('同一榜单团队 · '+'、'.join(teams[k] for k in sorted(shared_teams)[:2]))
             if similarity>=.25:
                 detail.append('与「'+seed['title'][:80]+'」内容相近')
             if detail:
-                relevance=recency*(similarity+.65*bool(shared_authors)+.45*bool(shared_orgs))
+                affiliation=.45 if shared_orgs else .32*bool(shared_teams)
+                relevance=recency*(similarity+.65*bool(shared_authors)+affiliation)
                 if relevance>best:
                     best,reasons=relevance,detail
         if reasons:

@@ -144,6 +144,14 @@ class Index:
             for cited in set(seed['refs']) - {aid}:
                 self.by_id[cited].append(ref)
 
+    def traced_teams(self, p):
+        """Only organization indexes or verified affiliations can connect two searched works."""
+        hits = self.by_id.get(p.get('arxiv'), ())
+        if not hits or not robotic(p):
+            return {}
+        return {e['team'].casefold():e['team'] for e in hits
+                if e['kind']=='team' and e.get('via') and 0 <= _age(e['date']) <= 90}
+
     def links(self, p):
         if p['kind'] not in ('论文','技术报告'):
             return []

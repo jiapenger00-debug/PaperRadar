@@ -114,6 +114,24 @@ class Evidence(LibraryTest):
             list(benchmarks.works())
             self.assertIn('2612.28879',hydrate.call_args.args[0])
 
+    def test_search_selection_uses_verified_team_context_without_assigning_authorship(self):
+        searched=self.add('2610.12310','Hand calibration',org='Robot Laboratory')
+        other=self.add('2610.10003','Robot planning in a warehouse')
+        submitted=self.add('2610.10001','Dexterous manipulation via simulation')
+        self.post('/api/interests',{'action':'search_paper','pid':searched})
+        for view in ('personal','today'):
+            rows=self.client.get('/api/papers?view='+view).json['items']
+            self.assertEqual(rows[0]['id'],other)
+            self.assertIn('同一榜单团队',' '.join(rows[0]['pick']['reasons']))
+            self.assertFalse(next(p['pick'] for p in rows if p['id']==submitted).get('search_priority'))
+            self.assertEqual(rows[0]['orgs'],[])
+        self.assertEqual(db.paper(other)['orgs'],[])
+        prefs=picks.settings()
+        prefs['weights']['evidence']=0
+        self.post('/api/picks',prefs)
+        rows=self.client.get('/api/papers?view=personal').json['items']
+        self.assertFalse(next(p['pick'] for p in rows if p['id']==other).get('search_priority'))
+
     def test_legacy_preferences_zero_weight_topic_and_stale_snapshots(self):
         self.add('2610.10001')
         self.add('2610.10003')
