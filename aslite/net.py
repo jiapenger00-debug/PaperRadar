@@ -22,7 +22,9 @@ def fetch(url, **kwargs):
     if proxy:
         options['proxies'] = {'http': proxy, 'https': proxy}
     options.update(kwargs)
-    if urlsplit(url).hostname == 'export.arxiv.org':
+    parts = urlsplit(url)
+    if parts.hostname == 'export.arxiv.org' or (
+            parts.hostname == 'arxiv.org' and parts.path.startswith('/html/') and parts.path.count('/') == 2):
         with _arxiv_lock:
             time.sleep(max(0, _next_call - time.monotonic()))
             try:
