@@ -194,3 +194,64 @@ class Evidence(LibraryTest):
         rows=self.client.get('/api/papers?view=today').json['items']
         self.assertIn(fresh,[r['id'] for r in rows[:3]])
         self.assertEqual(len(rows),11)
+
+    def test_consensus_paper_outside_first_120_competes_for_page_one(self):
+        def candidate(i):
+            return dict(id=i,title='Robot planning '+str(i),summary='',orgs=[],date=self.today,
+                        evidence=[],pick=dict(match=.4,score=65,available=['topic']))
+        items = [candidate(i) for i in range(140)]
+        items[0]['pick']['search_priority']=2
+        target=items[-1]
+        target.update(title='Tactile policies in manipulation',
+                      evidence=[dict(kind='reference',seed=str(i)) for i in range(5)])
+        target['pick'].update(match=.22,score=65,available=['evidence'],sourceStrength={'refs':.94})
+        picks.diversify(items,15,True,self.today,set())
+        self.assertIn(139,[p['id'] for p in items[:15]])
+        self.assertEqual(items[0]['id'],0)
+        self.assertEqual(sorted(r['id'] for r in items),list(range(140)))
+        self.assertEqual([r['id'] for r in items[15:]],list(range(14,139)))
+
+    def test_only_eligible_signals_enter_source_shortlists(self):
+        self.add('2610.10001')
+        rows=self.client.get('/api/papers?view=personal').json['items']
+        strength=rows[0]['pick']['sourceStrength']
+        self.assertEqual(set(strength),{'board','refs'})
+        self.assertGreater(strength['board'],strength['refs'])
+        self.assertLessEqual(max(strength.values()),1)
+
+    def test_only_direct_interests_propagate_one_hop_from_multiple_reviews(self):
+        import evidence
+        for aid in ('2610.20001','2610.20002','2610.10001','2610.10002'):
+            self.add(aid)
+        def run(matches):
+            rows=db.papers()
+            for p,match in zip(rows,matches):
+                p['pick']=dict(match=match,score=50,available=['topic'],reasons=[])
+            evidence.fuse(rows,picks.settings())
+            return [p['pick'] for p in rows]
+        positive=run([.4,.35,.1,.1])
+        self.assertGreater(positive[2]['citationAffinity'],0)
+        self.assertLessEqual(positive[2]['citationAffinity'],.18)
+        self.assertNotIn('citationAffinity',positive[3])
+        self.assertNotIn('citationAffinity',run([.4,0,.1,.1])[2])
+        self.assertNotIn('citationAffinity',run([.4,.35,-.15,.1])[2])
+        self.assertNotIn('citationAffinity',run([0,0,.1,.1])[2])
+        self.assertEqual(positive[2]['score'],run([0,0,.1,.1])[2]['score'])
+
+    def test_followed_source_makes_a_relevant_survey_eligible_even_without_matching_words(self):
+        self.post('/api/interests',{'action':'prefer_surveys','value':True})
+        self.add('2610.20001','Robot Learning: A Survey')
+        self.add('2610.20002','Robot Control: A Survey')
+        repo='Study/Examples'
+        entries,review_ids=classics.custom_records(repo,
+            '## Surveys\n[Robot Learning](https://arxiv.org/abs/2610.20001)')
+        classics._change(repo,'add',entries,review_ids)
+        self.reviews[0]['curated']=True
+        db.set_value('survey_refs',json.dumps(self.reviews))
+        rows=self.client.get('/api/papers?view=personal').json['items']
+        self.assertEqual(rows[0]['arxiv'],'2610.20001')
+        self.assertTrue(rows[0]['pick']['survey'])
+        self.assertFalse(rows[1]['pick'].get('survey'))
+        classics.change_subscription(repo,'remove')
+        rows=self.client.get('/api/papers?view=personal').json['items']
+        self.assertFalse(any(p['pick'].get('survey') for p in rows))

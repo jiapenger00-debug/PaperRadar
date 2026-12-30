@@ -72,14 +72,26 @@ def score(p, prefs, focus, related, peak):
                      reasons=reasons, available=list(values))
 
 
-def diversify(selected, limit, personal, week, reserved):
+def diversify(selected, limit, personal, week, reserved, budget=15):
     """MMR on the shortlist. Protect search selections, official reports and date windows."""
     if not any('evidence' in p['pick']['available'] for p in selected):
         return
     fixed = [p for p in selected if p['pick'].get('search_priority') or p['id'] in reserved]
     if len(fixed) >= limit:
         return
-    pool = selected[len(fixed):len(fixed)+120]
+    # Do not let the initial text-match ranking permanently exclude a consensus
+    # result. Give each source a small independent shortlist, without reserving slots.
+    remaining = selected[len(fixed):]
+    pool = remaining[:120]
+    included = {p['id'] for p in pool}
+    for channel in ('board','refs','surveys','lists'):
+        def quality(p):
+            return p['pick'].get('sourceStrength',{}).get(channel,0)
+        extra = sorted((p for p in remaining if quality(p)),key=quality,reverse=True)[:10]
+        for p in extra:
+            if p['id'] not in included:
+                included.add(p['id'])
+                pool.append(p)
     if len(pool)<2:
         return
     chosen = fixed[:]
@@ -87,21 +99,24 @@ def diversify(selected, limit, personal, week, reserved):
     terms = {p['id']:set(similarity.tokens(p['title'])) for p in pool+fixed}
     teams = {p['id']:set(p['orgs']) | {e['team'] for e in p['evidence'] if e.get('team')}
              for p in pool+fixed}
-    seen, repeats = set(), {}
+    seen, coverage = set(), {}
     for p in pool+fixed:
         pid = p['id']
         types = {e['kind'] for e in p['evidence']}
-        if types.intersection({'model','family'}):
-            repeats[pid] = 'board'
-        elif sum(e['kind']=='reference' for e in p['evidence'])>=2:
-            repeats[pid] = 'reference'
-        else:
-            repeats[pid] = ''
+        values = p['pick'].get('sourceStrength',{})
+        gains = coverage[pid] = {}
+        if 'board' in values and types.intersection({'model','family'}):
+            gains['board'] = .18 * values['board']
+        if 'refs' in values and 'review' not in types and not is_review(p) and sum(
+                e['kind']=='reference' for e in p['evidence'])>=2:
+            gains['refs'] = .32 * values['refs']
+        if 'surveys' in values:
+            gains['surveys'] = .12 * values['surveys']
     redundant = {p['id']:0 for p in pool}
 
     def remember(p):
         pid = p['id']
-        seen.add(repeats[pid])
+        seen.update(coverage[pid])
         for row in pool:
             other = row['id']
             overlap = len(terms[pid] & terms[other]) / max(1,len(terms[pid] | terms[other]))
@@ -117,8 +132,8 @@ def diversify(selected, limit, personal, week, reserved):
             pick, pid = p['pick'], p['id']
             fraction = .58 if personal else .12
             relevance = (1-fraction)*(pick['score'] or 0)/100 + fraction*pick['match']/peak
-            if repeats[pid] and repeats[pid] not in seen and 'evidence' in pick['available']:
-                relevance += .10
+            gain = max((v for k,v in coverage[pid].items() if k not in seen),default=0)
+            relevance += min(1,budget/15) * gain
             if pick.get('survey'):
                 relevance += .07 if reviews < 3 else -.16
             return (personal or p['date']>=week, bool(pick.get('survey')) and reviews==0,
@@ -128,7 +143,8 @@ def diversify(selected, limit, personal, week, reserved):
         pool.remove(best)
         chosen.append(best)
         remember(best)
-    selected[:len(chosen)+len(pool)] = chosen + pool
+    promoted = {p['id'] for p in chosen}
+    selected[:] = chosen + [p for p in selected if p['id'] not in promoted]
 
 
 def rank(library, selected, focus, daily, personal=False, index=None):
@@ -148,6 +164,7 @@ def rank(library, selected, focus, daily, personal=False, index=None):
     index = index or evidence.Index()
     follow_teams = prefs['weights']['evidence'] and prefs['weights']['org']
     profile = Profile(library, team_lookup=index.traced_teams if follow_teams else None)
+    curated = {r['arxiv'] for r in index.reviews if r.get('curated')} if prefs['weights']['evidence'] else set()
     if daily or personal:
         selected[:] = [p for p in selected if profile.votes.get(p['id'])!=-1]
     for p in selected:
@@ -160,7 +177,8 @@ def rank(library, selected, focus, daily, personal=False, index=None):
             weight = min(1.5, prefs['weights']['saved'] / 20)
             match += weight * min(1, similarity_sum / sqrt(saved_count))
         p['pick']['match'] = match
-        if (personal or daily) and profile.prefer_surveys and match>=.05 and is_review(p):
+        followed = p.get('arxiv') in curated and bool(set(prefs['topics']).intersection(p['topics']))
+        if (personal or daily) and profile.prefer_surveys and (match>=.05 or followed) and is_review(p):
             p['pick']['survey']=True
             p['pick']['reasons'].insert(0,'综述优先')
     evidence.fuse(selected, prefs, index)
@@ -185,6 +203,6 @@ def rank(library, selected, focus, daily, personal=False, index=None):
             featured_ids = {p['id'] for p in featured}
             selected.sort(key=lambda p: (not p['pick'].get('search_priority'),p['id'] not in featured_ids))
     if daily or personal:
-        diversify(selected, prefs['limit'] if daily else 15, personal, week, featured_ids)
+        diversify(selected, prefs['limit'] if daily else 15, personal, week, featured_ids,prefs['weights']['evidence'])
     if daily:
         del selected[prefs['limit']:]

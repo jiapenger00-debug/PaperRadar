@@ -97,7 +97,14 @@ class Index:
     def __init__(self):
         self.catalogs = classics.labels()
         self.boards = benchmarks.snapshots()
-        self.reviews = surveys.snapshot()
+        self.reviews = []
+        subscribed = classics.review_ids()
+        for seed in surveys.snapshot():
+            if seed.get('curated') and seed['arxiv'] not in subscribed:
+                if seed.get('overview'):
+                    continue
+                seed = dict(seed,curated=False,quality=max(0,seed['quality']-surveys.CURATED_WEIGHT))
+            self.reviews.append(seed)
         self.by_id = defaultdict(list)
         self.by_url = defaultdict(list)
         self.by_team = defaultdict(list)
@@ -279,6 +286,10 @@ def fuse(selected, prefs, index=None):
             why[p['id']] = reasons
             for key, quality in values.items():
                 ranked[key].append(quality)
+    # Freeze direct matches before adding any evidence. A paper cited by multiple
+    # personally relevant reviews may use different vocabulary from all of them.
+    seed_matches = {p['arxiv']:min(.4,p['pick']['match']) for p in selected
+                    if 'surveys' in votes.get(p['id'],{}) and p['pick']['match']>=.05}
     ranks = {}
     for key, values in ranked.items():
         ranks[key] = {}
@@ -292,7 +303,17 @@ def fuse(selected, prefs, index=None):
         bonus = min(1, support) * budget
         before = pick['score'] or 0
         pick['score'] = round(min(100, before+bonus),1)
+        pick['sourceStrength'] = {k:round(q,4) for k,q in votes[pid].items()}
         pick['evidenceBonus'] = round(pick['score']-before,1)
+        if 'refs' in votes[pid] and pick['match']>=0:
+            parents = {e['seed']:seed_matches[e['seed']]*min(1,e['quality']) for e in p['evidence']
+                       if e['kind']=='reference' and e['seed'] in seed_matches}
+            if len(parents)>=2:
+                # One hop, bounded separately from the displayed score, just like saved-text similarity.
+                affinity = min(.18, sum(parents.values())/surveys.MAX_SEEDS) * min(1,budget/15)
+                pick['citationAffinity'] = round(affinity,4)
+                pick['match'] += affinity
+                why[pid].append(f'其中 {len(parents)} 篇综述匹配你的兴趣')
         pick['match'] += min(.14,bonus/150)
         pick['available'].append('evidence')
         pos = int(bool(pick.get('search_priority')))

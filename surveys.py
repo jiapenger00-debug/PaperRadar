@@ -37,6 +37,7 @@ SYNTHESIS = re.compile(r'\b(?:we (?:further |systematically )?synthesi[sz]e|we r
                        r'(?:provides?|presents?) (?:a |an )?(?:comprehensive |systematic )?overview)\b', re.I)
 MAX_SEEDS = 5
 MAX_AGE = 365
+CURATED_WEIGHT = .23
 OPENALEX = 'https://api.openalex.org/works'
 
 
@@ -84,7 +85,7 @@ def select(papers, topics, patterns=(), review_ids=frozenset()):
         value = (.42 * 2**(-age/155) + .30 * min(1, popularity)
                  + .09 * min(2, len(set(p.get('classics',[]))))
                  + .12 * bool(AGENTS.search(p['title'])) + .26 * any(rx.search(text) for rx in patterns)
-                 + .23 * curated)
+                 + CURATED_WEIGHT * curated)
         selected.append(dict(p, quality=round(value,4), curated=curated, overview=overview))
     return sorted(selected, key=lambda p: (p['quality'], p['date'], p['arxiv']), reverse=True)
 
