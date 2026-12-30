@@ -199,6 +199,8 @@ def sync(backfill=False, classics_only=False, research_only=False):
         jobs = [('GitHub · ' + label, lambda repo=repo: classics.read(repo))
                 for repo, (label, _) in classics.CATALOGS.items()
                 if not research_only or repo in classics.ROBOT_LISTS]
+        jobs.extend(('GitHub · 自选 · '+repo,lambda repo=repo: classics.refresh_subscription(repo))
+                    for repo in classics.subscriptions())
         if classics_only:
             progress.update(total=len(jobs) + 1, done=0)
             with ThreadPoolExecutor(3) as pool:

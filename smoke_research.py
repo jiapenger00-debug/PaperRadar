@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
+from unittest.mock import patch
 
 from playwright.sync_api import sync_playwright, expect
 
@@ -34,7 +35,7 @@ def run(folder):
             return r.fulfill(json={'done':True,'status':{},'items':[]})
         if url.path=='/api/paper-summaries':
             return r.fulfill(json={'items':{},'configured':False})
-        assert r.request.method=='GET', url.path
+        assert r.request.method=='GET' or url.path=='/api/research/lists', url.path
         with app.test_client() as client:
             with client.open(url.path+'?'+url.query,method=r.request.method,
                              headers={'Content-Type':'application/json','X-Radar':'1'},
@@ -104,6 +105,20 @@ def run(folder):
         page.click('[data-path=lists]')
         expect(page.locator('[data-field=catalog]')).to_be_visible()
         expect(page.locator('#results article')).to_have_count(1)
+        page.click('[data-action=manageLists]')
+        page.fill('#repoName','https://github.com/lab/Reading-List')
+        with patch('classics._load_custom',return_value=classics.custom_records('lab/Reading-List',
+                '[Robot reading](https://arxiv.org/abs/2610.12345)')):
+            page.click('#addResearchList button')
+            expect(page.locator('.custom-list')).to_contain_text('lab/Reading-List')
+        page.click('[data-action=openList]')
+        expect(page.locator('[data-field=catalog]')).to_have_value('lab/Reading-List')
+        expect(page.locator('#results h2')).to_have_text(['Robot reading'])
+        page.click('[data-action=manageLists]')
+        page.click('[data-action=removeList]')
+        expect(page.locator('.custom-list')).to_have_count(0)
+        expect(page.locator('[data-field=catalog]')).to_have_value('')
+        page.keyboard.press('Escape')
         page.click('[data-path=board]')
         page.select_option('[data-field=track]','agent')
         expect(page.locator('.board-row').first).to_contain_text('DexAgent')

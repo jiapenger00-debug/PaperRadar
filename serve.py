@@ -15,7 +15,7 @@ from aslite import db
 from aslite.net import fetch
 from discovery import TOPICS, online_search, preview, search_rank, search_text
 from institutions import INSTITUTIONS, CHANNELS, focused_orgs, paper_affiliations, publication_source
-from classics import CATALOGS
+import classics
 import sync
 import evidence
 import benchmarks
@@ -154,7 +154,7 @@ def state():
         orgs.append(dict(name=name, home=org['home'], enabled=sources.get(name, {}).get('enabled', 1),
                          channels=[label for ch, label in CHANNELS.items() if org.get(ch)]))
     return jsonify(folders=folders, topics=list(TOPICS), counts=counts, orgs=orgs,
-                   catalogs={repo: name for repo, (name, _) in CATALOGS.items()},
+                   catalogs=classics.labels(), subscriptions=classics.subscriptions(),
                    sources=[s for s in sources.values() if s['checked']],
                    auto=db.setting('auto', '1') == '1', last=db.setting('last_sync'),
                    progress=sync.status(), path=str(db.download_folder()))
@@ -163,6 +163,14 @@ def state():
 @app.get('/api/status')
 def status():
     return jsonify(sync.status())
+
+
+@app.post('/api/research/lists')
+def edit_research_list():
+    if not isinstance(request.json, dict):
+        abort(400,'请填写论文清单信息')
+    repo,count = classics.change_subscription(request.json.get('repo'),request.json.get('action'))
+    return jsonify(repo=repo,count=count)
 
 
 @app.post('/api/sync')

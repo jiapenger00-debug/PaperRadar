@@ -5,7 +5,7 @@ import re
 import sqlite3
 import sys
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime
 from pathlib import Path
 
@@ -212,11 +212,12 @@ def merge(old, new):
     return result
 
 
-def store(items):
+def store(items, connection=None):
     now = datetime.now().isoformat(timespec='seconds')
     ids = []
-    with database() as db:
-        db.execute('BEGIN IMMEDIATE')
+    with (database() if connection is None else nullcontext(connection)) as db:
+        if not db.in_transaction:
+            db.execute('BEGIN IMMEDIATE')
         for item in items:
             keys = list(identity_keys(item))
             row = None

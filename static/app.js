@@ -1083,6 +1083,16 @@ async function act(action, el, p) {
       await firstPage();
       break;
     case 'researchPath': await changeResearch(el.dataset.path); break;
+    case 'manageLists': manageLists(); break;
+    case 'removeList': await editList(el.dataset.repo,'remove'); break;
+    case 'openList':
+      modal.close();
+      resetFilters();
+      state.filters.path='lists';
+      state.filters.catalog=el.dataset.repo;
+      state.sort='rank';
+      await firstPage();
+      break;
     case 'seeReferences': await changeResearch('references', el.dataset.seed); break;
     case 'chooseModel':
       state.filters.model = state.filters.model === el.dataset.model ? '' : el.dataset.model;
@@ -1255,6 +1265,7 @@ document.addEventListener('click', async event => {
 
 document.addEventListener('submit', async e => {
   e.preventDefault();
+  if (e.target.id === 'addResearchList') return editList($('#repoName').value,'add');
   if (e.target.id === 'folderForm') {
     await api('folders', {name: $('#folderName').value, id: +e.target.dataset.folderId});
     modal.close();

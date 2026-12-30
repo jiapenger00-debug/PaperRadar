@@ -82,9 +82,11 @@ function researchHeading() {
     panel += `<div class="research-toolbar research-source"><select aria-label="论文清单" data-field="catalog">
       <option value="">全部 GitHub 清单</option>${Object.entries(catalogs).map(([k,label]) =>
         `<option value="${h(k)}" ${catalog===k?'selected':''}>${h(label)}</option>`).join('')}</select>
-      <span>优先显示被多份清单收录的论文</span>
+      ${button('manageLists','Plus','订阅管理','class="outline"')}
       ${catalogs[catalog]?externalResearchLink('https://github.com/'+catalog,'查看清单'):''}
-      ${button('syncClassics','RefreshCw','更新全部清单',`class="outline" ${state.info.progress.running?'disabled':''}`)}</div>`;
+      ${button('syncClassics','RefreshCw','更新全部清单',`class="outline" ${state.info.progress.running?'disabled':''}`)}</div>
+      <p class="research-copy list-hint">优先显示被多份清单收录的论文。${state.info.counts.pending?
+        `还有 ${state.info.counts.pending} 篇书目信息待补全，可点「更新全部清单」或等待每日同步。`:''}</p>`;
   } else if (path==='reviews' && reviews.length) {
     panel += '<p class="research-copy">从近一年综述中综合时效、引用、社区热度与研究方向选取，点击「查看引用」继续追溯原始论文。</p>';
   }
@@ -92,7 +94,49 @@ function researchHeading() {
 }
 
 function researchSource(name) {
-  return /^(RoboDojo|RoboTwin|榜单团队 · |OpenAlex · 榜单机构|综述 · |arXiv · (前沿综述|新上榜模型|榜单关联论文|综述引用论文|经典论文)|GitHub · (Agentic|Embodied))/.test(name);
+  return /^(RoboDojo|RoboTwin|榜单团队 · |OpenAlex · 榜单机构|综述 · |arXiv · (前沿综述|新上榜模型|榜单关联论文|综述引用论文|经典论文)|GitHub · (Agentic|Embodied|自选))/.test(name);
+}
+
+function manageLists() {
+  const subscriptions=Object.entries(state.info.subscriptions);
+  dialog('订阅 GitHub 论文清单',`
+    <p class="research-copy">填写公开 GitHub 仓库地址。PaperRadar 从默认分支的 README.md 提取 arXiv 论文链接，优先保留综述栏目和较新的论文，每份最多收录 500 篇。</p>
+    <form id="addResearchList">
+      <input id="repoName" type="text" required maxlength="180" autocomplete="off" aria-label="GitHub 仓库"
+             placeholder="https://github.com/owner/repo">
+      <button class="primary" type="submit">订阅清单</button>
+    </form>
+    <h3>我的订阅 · ${subscriptions.length}</h3>
+    ${subscriptions.map(([repo,s])=>`<div class="custom-list">
+      <div>${button('openList','',repo,`data-repo="${h(repo)}"`)}<small>${s.count} 篇 · 更新于 ${h(s.updated)}</small></div>
+      ${button('removeList','','取消订阅',`data-repo="${h(repo)}"`)}</div>`).join('')}
+    <p class="research-copy list-hint">订阅仅保存在本机，随研究线索同步。取消订阅后，已收录的论文、收藏和笔记会保留。</p>`,'lists');
+  $('#repoName').focus();
+}
+
+async function editList(repo,action) {
+  const form=$('#addResearchList');
+  if (!form || form.hasAttribute('aria-busy')) return;
+  form.setAttribute('aria-busy','true');
+  const controls=modal.querySelectorAll('form button, .custom-list button');
+  controls.forEach(b=>b.disabled=true);
+  if (action==='add') form.querySelector('button').textContent='正在读取…';
+  try {
+    const result=await api('research/lists',{repo,action});
+    if (action==='remove' && state.filters.catalog===result.repo) {
+      state.filters.catalog='';
+      state.page=0;
+    }
+    await refresh();
+    if(form.isConnected && modal.open)manageLists();
+    toast(action==='add'?`已订阅，收录 ${result.count} 篇论文`:'已取消订阅，论文和笔记已保留');
+  } catch(err) {
+    toast(err.message);
+  } finally {
+    controls.forEach(b=>b.disabled=false);
+    form.removeAttribute('aria-busy');
+    form.querySelector('button').textContent='订阅清单';
+  }
 }
 
 function evidenceLinks(p) {

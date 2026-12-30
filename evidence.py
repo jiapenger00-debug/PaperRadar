@@ -36,6 +36,7 @@ def robotic(p):
 
 class Index:
     def __init__(self):
+        self.catalogs = classics.labels()
         self.boards = benchmarks.snapshots()
         self.reviews = surveys.snapshot()
         self.by_id = defaultdict(list)
@@ -113,8 +114,8 @@ class Index:
                 seen.add(key)
                 events.append(e)
         for repo in dict.fromkeys(p.get('classics', [])):
-            if repo in classics.CATALOGS:
-                events.append(dict(kind='list', repo=repo, label=classics.CATALOGS[repo][0],
+            if repo in self.catalogs:
+                events.append(dict(kind='list', repo=repo, label=self.catalogs[repo],
                                    url='https://github.com/'+repo))
         return events
 

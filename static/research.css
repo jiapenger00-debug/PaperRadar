@@ -16,6 +16,13 @@
 .research-toolbar select {padding:7px 12px;max-width:100%;text-overflow:ellipsis}
 .research-board select {font-weight:600}
 .research-source select {max-width:min(480px,100%)}
+.list-hint {margin-top:12px}
+#addResearchList,.custom-list {display:flex;gap:10px;align-items:center;margin:14px 0}
+#repoName,.custom-list>div {flex:1;min-width:0}
+.custom-list {padding:9px 0;border-bottom:1px solid var(--line)}
+.custom-list [data-action=openList] {display:block;max-width:100%;text-align:left;overflow-wrap:anywhere;white-space:normal;color:var(--blue)}
+.custom-list small,.custom-list [data-action=removeList] {color:var(--gray);font-size:12px}
+.custom-list [data-action=removeList]:hover {color:var(--blue)}
 .board-labels,.board-row {
   display:grid;grid-template-columns:48px minmax(0,1.35fr) minmax(0,1fr) 93px 91px;
   align-items:center;gap:16px;padding:0 20px;border-top:1px solid var(--line);font-size:13px;
