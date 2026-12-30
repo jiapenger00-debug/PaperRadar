@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 from datetime import date, timedelta
 from aslite import db
+from io import BytesIO
 from test_library import LibraryTest
 
 
@@ -128,3 +129,41 @@ class BoardCache(LibraryTest):
         self.assertEqual([p['arxiv'] for p in papers],['2611.23456'])
         self.assertEqual(papers[0]['orgs'],[])
         self.assertEqual(db.paper(pid)['note'],'personal')
+
+    def test_official_reports_are_downloadable_only_from_reviewed_addresses(self):
+        import benchmarks as b
+        entry = row('Motubrain 2.0', 'Motubrain')
+        data = dojo()
+        data['sim'][1] = entry
+        with patch('benchmarks.read_board',return_value=b.parse_dojo(data)):
+            b.refresh('dojo')
+        with patch('benchmarks.hydrate',return_value=[]):
+            pid, = db.store(b.works())
+        p=db.paper(pid)
+        self.assertEqual(p['kind'],'技术报告')
+        self.assertEqual(p['links'][p['pdf']],'官方 PDF')
+        with patch('benchmarks.fetch') as get:
+            get.return_value.__enter__.return_value.iter_content.return_value=[b'%PDF-test',b'%%EOF']
+            get.return_value.__enter__.return_value.status_code=200
+            self.assertEqual(self.post(f'/api/papers/{pid}/download',{}).status_code,200)
+            self.assertFalse(get.call_args.kwargs['allow_redirects'])
+            self.assertTrue(db.pdf_path(db.paper(pid)).exists())
+            get.reset_mock()
+            with self.assertRaises(ValueError):
+                b.write_report('https://evil.example/file.pdf',BytesIO())
+            get.assert_not_called()
+
+    def test_new_model_search_uses_title_tokens_and_rejects_abstract_mentions(self):
+        import benchmarks as b
+        entries=[dict(model='NewPolicy-Beta',papers=[],family=[]),
+                 dict(model='untrusted" OR au:Name',papers=[],family=[])]
+        response = [dict(_id='2612.12345',_version=1,title='NewPolicy-Beta: Robot Control',
+                         summary='Robot arm',published='2026-12-15'),
+                    dict(_id='2612.54321',_version=1,title='An evaluation',
+                         summary='Robots use NewPolicy-Beta',published='2026-12-15')]
+        with patch('benchmarks.entries',return_value=entries),patch('benchmarks.get_response') as get, \
+                patch('benchmarks.parse_response',return_value=response):
+            result=list(b.find_models())
+        self.assertEqual([p['arxiv'] for p in result],['2612.12345'])
+        self.assertNotIn('untrusted',get.call_args.args[0])
+        self.assertEqual(result[0]['orgs'],[])

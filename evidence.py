@@ -13,7 +13,7 @@ import surveys
 
 def first_word(value):
     match = re.match('[a-z]+', value.casefold().strip())
-    return match[0] if match else ''
+    return match[0][:2] if match else ''
 
 
 def link_text(events):

@@ -38,7 +38,35 @@ GUIDES = {
     'InternW0-Δ': ('https://internrobotics.github.io/InternW0-Delta/', ('2609.31394',), ('2609.27656',)),
     'OpenWAM-α': ('https://github.com/OpenWAM/OpenWAM', (), ('2609.07398',)),
     'Pi-05': ('https://www.pi.website/blog/pi05', ('2504.16054',), ()),
+    'InternVLA-A1': ('https://arxiv.org/abs/2601.02456', ('2601.02456',), ()),
+    'GalaxeaVLA (G0)': ('https://arxiv.org/abs/2509.00576', ('2509.00576',), ()),
+    'Xiaomi-Robotics-0': ('https://arxiv.org/abs/2602.12684', ('2602.12684',), ()),
+    'X-VLA': ('https://arxiv.org/abs/2510.10274', ('2510.10274',), ()),
+    'GROOT-N1.7': ('https://huggingface.co/blog/nvidia/gr00t-n1-7', (), ('2503.14734',)),
+    'PrismWAM*': ('https://arxiv.org/abs/2610.26564', (), ('2610.26564',)),
+    'PICA-WAM': ('https://arxiv.org/abs/2610.26813', ('2610.26813',), ()),
+    'CloudRobo-WM': ('https://github.com/Barry-Liang/CloudRobo-WM', (), ()),
+    'Motubrain 2.0': ('https://www.motubrain.cn/en/blog/motubrain-2/', (), ('2611.28732',)),
+    'WorldScape Policy 2.5-Preview': ('https://huggingface.co/manifoldai-research/WorldScape-Policy-2-5', (), ()),
+    'EffectWAM-Preview': ('https://huggingface.co/haocui/xx-wam-mem-0.5-preview', (), ('2611.32053',)),
+    'Riemann-RUA': ('https://huggingface.co/bolwang/Riemann-RUA-27B', (), ()),
+    'Noe-0-Preview': ('https://lab.noematrix.ai/blog/1-noe-0-research-preview/', (), ()),
 }
+# Primary publications without an arXiv identifier. Unknown publication dates stay empty.
+REPORTS = {
+    'Galbot-RUA': ('Galbot-RUA: Staged Code Execution for Serial & Streaming Robot-Use Agents',
+                   'GALBOT', '2026-12-30', '研究团队介绍了机器人智能体的分阶段代码执行方法，并对比串行与流式执行的成功率和速度。', ''),
+    'Motubrain 2.0': ('Motubrain 2.0: An Agentic World Action Model with Aligned and Scaled Data',
+                      'Motubrain', '2026-11-24', '研究团队将世界动作模型接入规划和技能更新流程，用于语言引导的机器人操作。',
+                      'https://www.motubrain.com/assets/motubrain-2-tech-report.pdf'),
+    'CloudRobo-WM': ('CloudRobo-WM: A Simple Multi-Modal World Model for Robotic Manipulation',
+                     'CloudRobo Team', '', '多模态世界模型联合预测未来视觉信息和机器人动作。',
+                     'https://raw.githubusercontent.com/Barry-Liang/CloudRobo-WM/main/Cloudrobo_WM_20261113.pdf'),
+    'GROOT-N1.7': ('NVIDIA Isaac GR00T N1.7: Open Reasoning VLA Model for Humanoid Robots',
+                   'NVIDIA Research', '2026-04-17', '面向人形机器人的开放推理视觉语言动作模型。', ''),
+    'Noe-0-Preview': ('Noe-0 Research Preview', 'Noematrix', '', '机器人世界模型与动作模型的研究预览，涵盖真实场景数据采集和训练。', ''),
+}
+REPORT_URLS = frozenset(entry[-1] for entry in REPORTS.values() if entry[-1])
 # Never construct a network address from an arbitrary team name.
 PROFILES = {'GALBOT': 'Galbot', 'GigaAI': 'open-gigaai', 'DeepCybo': 'DeepCybo',
             'Shanghai AI Lab': 'InternRobotics'}
@@ -245,13 +273,47 @@ def works():
     indexes = team_indexes()
     affiliations = json.loads(db.setting('board_affiliations','{}'))
     ids = []
+    published = set()
     for row in rows:
         ids.extend(row['papers'] + row['family'])
-        if row['url'] == 'https://linhxkkkk.github.io/galbot-rua-blog/':
-            yield item('Galbot-RUA: Staged Code Execution for Serial & Streaming Robot-Use Agents',
-                       row['url'], '2026-12-30', '技术报告', 'GALBOT', topics=['具身智能'],
-                       summary='研究团队介绍了机器人智能体的分阶段代码执行方法，并对比串行与流式执行的成功率和速度。')
+        name = row['model']
+        if name in REPORTS and name not in published:
+            title, team, stamp, summary, pdf = REPORTS[name]
+            report = item(title, GUIDES[name][0], stamp, '技术报告', team, topics=['具身智能'],
+                          summary=summary, research_backfill=True)
+            if pdf:
+                report['pdf'] = pdf
+                report['links'][pdf] = '官方 PDF'
+            yield report
+            published.add(name)
     for team in teams():
         ids.extend(affiliations.get(team, []))
         ids.extend(indexes.get(team, {}).get('ids', []))
     yield from hydrate(ids)
+
+
+def write_report(url, out):
+    if url not in REPORT_URLS:
+        raise ValueError('未知的报告地址')
+    with fetch(url, stream=True, timeout=(6, 40), allow_redirects=False) as response:
+        if response.status_code != 200:
+            raise ValueError('报告来源地址有变，请打开原文核对')
+        for block in response.iter_content(65536):
+            if out.tell()+len(block)>128*1024*1024:
+                raise ValueError('报告超过 128 MB，请从官网手动下载')
+            out.write(block)
+
+
+def find_models():
+    """One bounded query for distinctive new model names with no verified paper yet."""
+    models = list(dict.fromkeys(r['model'] for r in entries()
+        if not (r['papers'] or r['family']) and r['model'] not in REPORTS
+        and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 ._-]{5,60}',r['model'])
+        and title_match(r['model'],r['model'])))[:20]
+    if not models:
+        return
+    query = ' OR '.join('ti:"' + re.sub(r'[_.-]+',' ',m) + '"' for m in models)
+    for entry in parse_response(get_response(query, limit=40, timeout=(4,10))):
+        p = from_arxiv(entry)
+        if '具身智能' in p['topics'] and any(title_match(m, p['title']) for m in models):
+            yield dict(p, research_backfill=True)

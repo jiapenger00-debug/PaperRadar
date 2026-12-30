@@ -18,6 +18,7 @@ from institutions import INSTITUTIONS, CHANNELS, focused_orgs, paper_affiliation
 from classics import CATALOGS
 import sync
 import evidence
+import benchmarks
 import similarity
 import picks
 import daily
@@ -413,6 +414,8 @@ def ensure_pdf(pid):
                     with fetch('https://arxiv.org/pdf/' + aid, stream=True, timeout=(10, 60)) as response:
                         for block in response.iter_content(65536):
                             out.write(block)
+                elif p['pdf'] in benchmarks.REPORT_URLS:
+                    benchmarks.write_report(p['pdf'], out)
                 else:
                     from pi_research import write_pdf
                     write_pdf(p['pdf'], out)

@@ -17,8 +17,8 @@ class ResearchJobs(LibraryTest):
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)
         self.stack.enter_context(patch.dict(sync.progress, running=True, done=0, total=0, error=''))
-        for name in ('refresh','refresh_team','refresh_affiliations','works'):
-            self.stack.enter_context(patch.object(benchmarks, name, return_value=2 if name!='works' else []))
+        for name in ('refresh','refresh_team','refresh_affiliations','works','find_models'):
+            self.stack.enter_context(patch.object(benchmarks, name, return_value=2 if name.startswith('refresh') else []))
         for name in ('discover','refresh','works'):
             self.stack.enter_context(patch.object(surveys, name, return_value=1 if name=='refresh' else []))
         for name in ('read','metadata'):

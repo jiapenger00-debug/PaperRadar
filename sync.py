@@ -212,7 +212,8 @@ def sync(backfill=False, classics_only=False, research_only=False):
                      for team in (*benchmarks.PROFILES, 'X Square Robot')]
         expansion.extend([('OpenAlex · 榜单机构', benchmarks.refresh_affiliations),
                           ('综述 · 参考文献', surveys.refresh)])
-        complete = [('arXiv · 榜单关联论文', benchmarks.works),
+        complete = [('arXiv · 新上榜模型', benchmarks.find_models),
+                    ('arXiv · 榜单关联论文', benchmarks.works),
                     ('arXiv · 综述引用论文', surveys.works),
                     ('arXiv · 经典论文', lambda: classics.metadata(limit=150))]
         if not research_only:

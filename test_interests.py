@@ -95,7 +95,11 @@ class InterestTest(LibraryTest):
     def test_search_adapters_and_validation(self):
         with patch('serve.online_search',return_value=[]):
             self.post('/api/search',{'q':'KV cache'})
-        self.post('/api/explore',{'sources':['local'],'q':'灵巧操作'})
+        import explore
+        token=self.post('/api/explore',{'sources':['local'],'q':'灵巧操作'}).json['token']
+        # Finish the worker before the temporary SQLite library is removed on Windows.
+        explore._jobs[token]['futures']['local'].result(timeout=5)
+        self.assertTrue(self.client.get('/api/explore/'+token).json['done'])
         self.assertEqual(self.profile()['summary']['搜索'],2)
         for payload in [dict(action='vote',pid=1,value=9),dict(action='pause',paused='true'),
                         dict(action='strength',value=101),dict(action='dwell',pid=-1)]:
