@@ -82,6 +82,17 @@ class Reviews(LibraryTest):
             found=s.metrics([p])
         self.assertEqual(found, {'2611.11111':{'citations':18,'work':'W99'}})
 
+    def test_openalex_metrics_cache_matches_ids_and_never_exports_local_topics(self):
+        import surveys as s
+        cached=paper('2612.10001')
+        fresh=paper('2612.10002')
+        with patch('surveys.metrics',side_effect=[{'2612.10001':{'citations':4,'work':'W44'}},{}]) as fetch:
+            self.assertEqual(s.daily_metrics([cached])['2612.10001']['citations'],4)
+            self.assertEqual(s.daily_metrics([cached,fresh])['2612.10001']['citations'],4)
+            s.daily_metrics([fresh,cached])
+            self.assertEqual(fetch.call_count,2)
+            self.assertEqual(fetch.call_args.args[0],[{'arxiv':'2612.10002'}])
+
     def test_only_unambiguous_references_and_distinct_reviews_count(self):
         import surveys as s
         body = """<a href="https://arxiv.org/abs/1111.1000">body</a>

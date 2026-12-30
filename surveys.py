@@ -111,6 +111,20 @@ def metrics(seeds):
     return found
 
 
+def daily_metrics(seeds):
+    """Do not repeatedly spend anonymous API quota on the same public IDs."""
+    today = date.today().isoformat()
+    cache = json.loads(db.setting('review_metrics','{}'))
+    values = cache.get('values',{}) if cache.get('date')==today else {}
+    ids = list(dict.fromkeys(p['arxiv'] for p in seeds))
+    missing = [aid for aid in ids if aid not in values]
+    if missing:
+        rows = metrics([dict(arxiv=aid) for aid in missing])
+        values.update({aid:rows.get(aid) for aid in missing})
+        db.set_value('review_metrics',json.dumps(dict(date=today,values=values)))
+    return {aid:values[aid] for aid in ids if values[aid] is not None}
+
+
 def bibliography(html, seed):
     # Confine matches to LaTeXML references, not example numbers or links in the body.
     bib = SoupStrainer('li', class_=re.compile(r'(?:^|\s)ltx_bibitem(?:\s|$)'))
@@ -165,7 +179,7 @@ def refresh():
         return 0
     old = {r['arxiv']: r for r in snapshot()}
     try:
-        signals = metrics(candidates)
+        signals = daily_metrics(candidates)
     except (RequestException, ValueError, KeyError):
         signals = {}
     for p in candidates:

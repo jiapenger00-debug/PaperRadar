@@ -1,8 +1,10 @@
 import unittest
+import json
 from unittest.mock import patch
 from datetime import date, timedelta
 from aslite import db
 from io import BytesIO
+from requests import HTTPError, Response
 from test_library import LibraryTest
 
 
@@ -92,15 +94,54 @@ class Boards(unittest.TestCase):
                 work(12346,'NotGalbot','Robot imitation'),
                 work(12347,'Another lab','Robot evaluation with Galbot'),
                 work(12348,'Galbot','Quantifying stock prices'),
+                work(12349,'Institute for Physical Intelligence','Robot grippers'),
+                work(12350,'Physical Intelligence, San Francisco','Embodied robots'),
             ]}
-            found = b.affiliated_works(['GALBOT','RoboDojo Team','http://fake','X'])
-            self.assertEqual(found, {'GALBOT':['2611.12345']})
+            found = b.affiliated_works(['GALBOT','RoboDojo Team','http://fake','X','Physical Intelligence'])
+            self.assertEqual(found, {'GALBOT':['2611.12345'],'Physical Intelligence':['2611.12350']})
             query = get.call_args.kwargs['params']['filter']
             self.assertNotIn('fake',query)
             self.assertNotIn('RoboDojo',query)
+            self.assertIn('title.search:robot',query)
 
 
 class BoardCache(LibraryTest):
+    def test_short_retry_after_is_honored_once_and_long_delay_returns_immediately(self):
+        import benchmarks as b
+        response=Response()
+        response.status_code=429
+        response.headers['Retry-After']='13'
+        error=HTTPError(response=response)
+        with patch('benchmarks.teams',return_value=['Robotic Lab']), \
+             patch('benchmarks.affiliated_works',side_effect=[error,{'Robotic Lab':['2612.12345']}]), \
+             patch('time.sleep') as pause:
+            self.assertEqual(b.refresh_affiliations(),1)
+            pause.assert_called_once_with(13)
+        response.headers['Retry-After']='3600'
+        with patch('benchmarks.teams',return_value=['Robotic Lab','Another Lab']), \
+             patch('benchmarks.affiliated_works',side_effect=error), patch('time.sleep') as pause:
+            with self.assertRaises(HTTPError):
+                b.refresh_affiliations()
+            pause.assert_not_called()
+
+    def test_grouped_institution_lookup_preserves_previous_group_on_failure_and_reuses_success(self):
+        import benchmarks as b
+        names=['ResearchLab'+str(i) for i in range(13)]
+        db.set_value('board_affiliations',json.dumps({names[-1]:['2501.10000']}))
+        with patch('benchmarks.teams',return_value=names), patch('benchmarks.affiliated_works') as find:
+            find.side_effect=[{names[0]:['2610.10000']},TimeoutError('service unavailable')]
+            with self.assertRaises(TimeoutError):
+                b.refresh_affiliations()
+            self.assertEqual(len(find.call_args_list[0].args[0]),10)
+            self.assertEqual(json.loads(db.setting('board_affiliations')),
+                             {names[0]:['2610.10000'],names[-1]:['2501.10000']})
+            find.side_effect=[{names[-1]:['2612.10000']}]
+            self.assertEqual(b.refresh_affiliations(),2)
+            self.assertEqual(find.call_count,3)
+            self.assertEqual(b.refresh_affiliations(),2)
+            self.assertEqual(find.call_count,3)
+            self.assertEqual(json.loads(db.setting('board_affiliations'))[names[-1]],['2612.10000'])
+
     def test_never_replace_good_snapshot_with_older_or_broken_one(self):
         import benchmarks as b
         with patch('benchmarks.read_board',return_value=b.parse_dojo(dojo())):

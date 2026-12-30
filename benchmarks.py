@@ -2,9 +2,11 @@
 from datetime import date, timedelta
 import json
 import re
+import time
 from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
+from requests import HTTPError
 
 from aslite import db
 from aslite.arxiv import get_response, parse_response
@@ -221,14 +223,21 @@ def teams():
     return list(dict.fromkeys(n for n in names if n))
 
 
+def _organization_names(names):
+    return [n for n in names if re.fullmatch(r"[\w .-]{5,60}", n) and not n.endswith(' Team')]
+
+
 def affiliated_works(names):
     """Query public submitter names only. Verify the raw author affiliations before joining."""
-    names = [n for n in names if re.fullmatch(r"[\w .-]{5,60}", n) and not n.endswith(' Team')][:20]
+    names = _organization_names(names)
     if not names:
         return {}
-    patterns = {n: re.compile(r'(?<!\w)' + re.escape(n) + r'(?!\w)', re.I) for n in names}
+    patterns = {n: re.compile(r'(?:^|[,;:/(&]|\band\b)\s*' + re.escape(n) + r'(?!\w)', re.I)
+                for n in names}
     start = (date.today() - timedelta(days=365)).isoformat()
-    params = dict(filter='raw_affiliation_strings.search:' + '|'.join(names) + ',from_publication_date:' + start,
+    robotics = 'robot|robots|robotic|robotics|embodied|manipulation|VLA|grasping|visuomotor|world action'
+    params = dict(filter='raw_affiliation_strings.search:' + '|'.join(names) + ',from_publication_date:' + start
+                  + ',title.search:' + robotics,
                   sort='publication_date:desc', per_page=100, select='ids,display_name,authorships')
     rows = fetch('https://api.openalex.org/works', params=params, timeout=(4, 10)).json()['results']
     result = {}
@@ -247,8 +256,38 @@ def affiliated_works(names):
 
 
 def refresh_affiliations():
-    data = affiliated_works(teams())
-    db.set_value('board_affiliations', json.dumps(data))
+    # Broad institutions must not crowd out specialist teams in one global top-100 query.
+    # Cache completed groups today, including empty responses. Keep the old group on error.
+    names = _organization_names(teams())
+    data = {k:v for k,v in json.loads(db.setting('board_affiliations','{}')).items() if k in names}
+    day = date.today().isoformat()
+    previous = json.loads(db.setting('board_affiliation_checks','{}'))
+    checked = {k for k,v in previous.items() if v==day}
+    retried = False
+    for offset in range(0,len(names),10):
+        group = names[offset:offset+10]
+        key = '|'.join(sorted(group))
+        if key in checked:
+            continue
+        try:
+            matches = affiliated_works(group)
+        except HTTPError as exc:
+            response = exc.response
+            delay = response.headers.get('Retry-After','') if response is not None else ''
+            if (retried or response is None or response.status_code!=429
+                    or not re.fullmatch(r'[0-9]{1,2}',delay) or not 1<=int(delay)<=15):
+                raise
+            time.sleep(int(delay))
+            retried = True
+            matches = affiliated_works(group)
+        for name in group:
+            data.pop(name,None)
+        data.update(matches)
+        checked.add(key)
+        with db.database() as conn:
+            conn.executemany('INSERT OR REPLACE INTO settings VALUES(?,?)',[
+                ('board_affiliations',json.dumps(data)),
+                ('board_affiliation_checks',json.dumps(dict.fromkeys(sorted(checked),day)))])
     return sum(len(v) for v in data.values())
 
 
