@@ -17,6 +17,7 @@ from discovery import TOPICS, online_search, preview, search_rank, search_text
 from institutions import INSTITUTIONS, CHANNELS, focused_orgs, paper_affiliations, publication_source
 from classics import CATALOGS
 import sync
+import evidence
 import similarity
 import picks
 import daily
@@ -223,6 +224,7 @@ def list_papers():
     ids = {int(pid): i for i, pid in enumerate(args.get('ids', '').split(',')) if pid}
     folder = args.get('folder', type=int)
     focused = focused_orgs(sync.sources()) if view == 'focus' else set()
+    research_order, research = {}, None
     views = {
         'today': lambda p: p['kind'] in ('论文', '技术报告') or p.get('arxiv') or (
             p['kind'] in ('研究动态', '模型') and p['orgs']),
@@ -241,10 +243,14 @@ def list_papers():
         'folder': lambda p: folder in p['folders'],
         'online': lambda p: p['id'] in ids,
         'reports': lambda p: True,
+        'research': lambda p: p['id'] in research_order,
     }
     if view not in views:
         abort(400, '未知视图')
     library = sync.digest(7 if args.get('week') == '1' else 1) if view == 'reports' else db.papers()
+    index = evidence.Index()
+    if view == 'research':
+        research, research_order = index.browse(library, args)
     entries = [p for p in library if views[view](p)]
     orgs = sorted({org for p in entries for org in p['orgs']})
     start = args.get('start', '')
@@ -273,13 +279,15 @@ def list_papers():
         if args.get('unread') and p['read']:
             continue
         if view != 'notes':
-            p['score'] = search_rank(p, terms)
+            links = (p['evidence'] if 'evidence' in p else index.links(p)) if terms else []
+            p['score'] = search_rank(p, terms, evidence.link_text(links))
             if terms and not p['score']:
                 continue
         selected.append(p)
     sort = args.get('sort')
     if view in ('today','personal') or (sort == 'smart' and view not in ('reports', 'notes')):
-        picks.rank(library, selected, focused_orgs(sync.sources()), view == 'today',personal=view=='personal')
+        picks.rank(library, selected, focused_orgs(sync.sources()), view == 'today',
+                   personal=view=='personal', index=index)
     if view == 'notes':
         selected = list(notebook(selected, terms, args.get('section', '')))
     if sort in ('votes', 'stars', 'citations'):
@@ -294,12 +302,17 @@ def list_papers():
         selected.sort(key=lambda p: (p['note_edited'] or '', p['id']), reverse=True)
     elif view == 'online' and sort!='smart':
         selected.sort(key=lambda p: ids[p['id']])
+    elif view == 'research' and sort!='smart':
+        selected.sort(key=lambda p: (p['score'],research_order[p['id']],p['date'],p['id']),reverse=True)
     elif view not in ('reports', 'today','personal') and sort != 'smart':
         selected.sort(key=lambda p: (p['score'], sync.rank(p)), reverse=True)
     if sort == 'similar' and view not in ('reports', 'notes'):
         similarity.rank(library, selected)
     offset = max(0, args.get('offset', 0, type=int))
     items = selected[offset:offset + 15]
+    for p in items:
+        if 'evidence' not in p:
+            p['evidence'] = index.links(p)
     if view in ('focus', 'today'):
         for paper in items:
             if view == 'today' and not paper['orgs']:
@@ -307,7 +320,7 @@ def list_papers():
             paper['publication'] = publication_source(paper)
             paper['publishers'] = (paper['orgs'][:2] if view == 'today' else
                                    sorted(focused.intersection(paper['orgs'])))
-    return jsonify(total=len(selected), items=items, orgs=orgs)
+    return jsonify(total=len(selected), items=items, orgs=orgs, research=research)
 
 
 @app.post('/api/folders')
@@ -333,6 +346,7 @@ def folder_update():
 @app.get('/api/papers/<int:pid>')
 def detail_record(pid):
     p=get_paper(pid)
+    p['evidence'] = evidence.Index().links(p)
     with db.database() as conn:
         p['folders']=[row[0] for row in conn.execute('SELECT folder FROM membership WHERE paper=?',(pid,))]
     return jsonify(p)

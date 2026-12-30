@@ -148,7 +148,7 @@ def search_text(value):
                   r'pi\1', value)
 
 
-def search_rank(p, terms):
+def search_rank(p, terms, source_text=''):
     """Field weighting adapted from arxiv-sanity-lite/serve.py search_rank."""
     if not terms:
         return 0
@@ -157,8 +157,11 @@ def search_rank(p, terms):
     authors = (p['authors'] + ' ' + ' '.join(p['orgs'])).lower()
     text = search_text(' '.join([p['summary'], p['note'], p.get('arxiv', ''), *p['categories'], *p['topics']]))
     score = 30 if ' '.join(terms) in aliases else 0
+    source_text = search_text(source_text)
     for term in terms:
         weight = 20 * (term in title) + 10 * (term in authors) + min(3, text.count(term))
+        if not weight and term in source_text:
+            weight = .5
         if not weight:
             return 0
         score += weight

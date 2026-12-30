@@ -1,0 +1,82 @@
+from datetime import date
+import json
+
+from aslite import db
+import benchmarks
+import classics
+from discovery import item
+import search_sources
+from test_benchmarks import dojo
+from test_library import LibraryTest
+
+
+class ResearchAPI(LibraryTest):
+    path='/api/papers?view=research'
+
+    def setUp(self):
+        super().setUp()
+        today = date.today().isoformat()
+        snap = benchmarks.parse_dojo(dojo())
+        snap['date'] = today
+        snap['tracks']['agent'][0].update(team='Bot Lab',model='BlueAgent2',
+                                            papers=['2610.10001'],family=['2610.10002'])
+        db.set_value('board_dojo',json.dumps(snap))
+        db.set_value('survey_refs', json.dumps([
+            dict(arxiv='2610.20001',date=today,title='A survey of robot imitation',quality=.83,
+                 topics=['具身智能'],source='arXiv',refs=['2610.10001','2610.10002','2610.79999'],
+                 version=1,checked=today,citations=9),
+            dict(arxiv='2610.20002',date=today,title='Robot manipulation: a survey',quality=.74,
+                 topics=['具身智能'],source='OpenAlex',work='W123',refs=['2610.10002'],
+                 checked=today,citations=3)]))
+        def work(n,name,**fields):
+            aid='2610.'+str(n)
+            return item(name,'https://arxiv.org/abs/'+aid,today,'论文',arxiv=aid,**fields)
+        db.store([work(10001,'Robot imitation',classics=[classics.AGENTIC]),
+                  work(10002,'Robot planning'),
+                  work(10003,'Robot dexterity',org='Bot Lab'),
+                  work(10004,'BlueAgent2'),
+                  work(20001,'A survey of robot imitation'),
+                  work(20002,'Robot manipulation: a survey')])
+
+    def test_model_filter_distinguishes_board_and_company_and_has_context(self):
+        response=self.client.get(self.path+'&path=board&track=agent&model=BlueAgent2')
+        self.assertEqual(response.status_code,200)
+        data=response.json
+        self.assertEqual([p['id'] for p in data['items']],[1,2,3])
+        first=data['research']['boards']['agent']['rows'][0]
+        self.assertEqual((first['model'],first['count']),('BlueAgent2',3))
+        self.assertEqual(data['items'][2]['evidence'][0]['kind'],'team')
+        self.assertEqual(self.client.get(self.path+'&track=real').json['total'],0)
+        self.assertEqual(self.client.get(self.path+'&path=board&relation=team').json['total'],1)
+        self.assertEqual(self.client.get(self.path+'&path=board&relation=direct').json['total'],2)
+        self.assertEqual(self.client.get(self.path+'&path=nope').status_code,400)
+        self.assertEqual(self.client.get(self.path+'&track=invalid').status_code,400)
+
+    def test_review_counts_and_mutual_citation_order(self):
+        data=self.client.get(self.path+'&path=reviews').json
+        self.assertEqual([r['id'] for r in data['items']],[5,6])
+        seed=data['research']['reviews'][0]
+        self.assertEqual((seed['arxiv'],seed['count'],seed['identified']),('2610.20001',2,3))
+        self.assertNotIn('refs',seed)
+        related=self.client.get(self.path+'&path=references&seed=2610.20001').json
+        self.assertEqual([r['id'] for r in related['items']],[2,1])
+        self.assertEqual(self.client.get(self.path+'&path=references&seed=2610.20002').json['total'],1)
+        self.assertEqual(self.client.get(self.path+'&path=lists&catalog='+classics.AGENTIC).json['total'],1)
+        self.assertEqual(self.client.get(self.path+'&path=references&topic=VLM').json['total'],0)
+
+    def test_local_search_and_multi_source_use_index_without_persisting_evidence(self):
+        data=self.client.get('/api/papers?q=BlueAgent2').json
+        self.assertEqual([r['id'] for r in data['items']][0],4)
+        self.assertEqual({r['id'] for r in data['items']},{1,2,3,4})
+        self.assertIn(1,[p['_pid'] for p in search_sources.local('BlueAgent2')])
+        self.assertEqual(self.client.get('/api/papers/1').json['evidence'][0]['kind'],'model')
+        self.assertTrue(self.client.get('/api/papers?q=RoboDojo').json['total'])
+        self.assertNotIn('evidence',db.paper(1))
+
+    def test_empty_snapshots_and_stale_board_are_explicit(self):
+        db.set_value('board_dojo','{}')
+        db.set_value('survey_refs','[]')
+        data=self.client.get(self.path).json
+        self.assertEqual(data['total'],0)
+        self.assertEqual(data['research']['boards'],{})
+        self.assertEqual(data['research']['reviews'],[])

@@ -177,13 +177,16 @@ def web(q):
 
 
 def local(q):
+    import evidence
+    index = evidence.Index()
     queries = {q,expand(q)}
     ranked = []
     with db.database() as conn:
         for row in conn.execute('SELECT id,meta FROM papers'):
             p = json.loads(row['meta'])
             title = ' '.join([p['title'], *p.get('shortnames',[]),*p['orgs']])
-            text = ' '.join([title,p['summary'],p['authors'],*p['topics'],*p['links']])
+            text = ' '.join([title,p['summary'],p['authors'],*p['topics'],*p['links'],
+                             evidence.link_text(index.links(p))])
             if any(matches(s,text) for s in queries):
                 p['_pid']=row['id']
                 score = max(int(matches(s,title))+int(matches(s,p['title'])) for s in queries)

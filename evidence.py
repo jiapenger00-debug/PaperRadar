@@ -17,7 +17,8 @@ def first_word(value):
 
 
 def link_text(events):
-    return ' '.join(' '.join([e['label'], e.get('team',''), e.get('model',''), e.get('seed','')])
+    return ' '.join(' '.join([e['label'], e.get('team',''), e.get('model',''), e.get('seed',''),
+                              e.get('repo',''), benchmarks.TRACKS[e['track']][0] if 'track' in e else ''])
                     for e in events)
 
 
@@ -113,6 +114,48 @@ class Index:
                 events.append(dict(kind='list', repo=repo, label=classics.CATALOGS[repo][0],
                                    url='https://github.com/'+repo))
         return events
+
+    def browse(self, library, args):
+        """Compute counts before the local query so the other boards stay navigable."""
+        path = args.get('path','board')
+        track = args.get('track') or next(iter(self.boards),'agent')
+        model, seed, relation = (args.get(k) for k in ('model','seed','relation'))
+        if (path not in ('board','reviews','references','lists') or track not in benchmarks.TRACKS
+                or relation not in (None,'','team','direct')):
+            raise ValueError('请选择有效的研究线索和榜单')
+        counts = defaultdict(int)
+        scores = {}
+        for p in library:
+            events = p['evidence'] = self.links(p)
+            if not events:
+                continue
+            pid = p['id']
+            refs = sum(e['kind']=='reference' for e in events)
+            lists = sum(e['kind']=='list' for e in events)
+            for e in events:
+                kind = e['kind']
+                if 'track' in e:
+                    counts[e['track'],e['model']] += 1
+                    if path!='board' or e['track']!=track or (model and model!=e['model']):
+                        continue
+                    if relation and (kind=='team') != (relation=='team'):
+                        continue
+                    tier = dict(model=4, family=3, title=2, team=1)[kind]
+                    scores[pid] = max(scores.get(pid,()), (tier, -e['rank'], refs))
+                elif kind=='reference':
+                    counts[e['seed']] += 1
+                    if path=='references' and (not seed or seed==e['seed']):
+                        scores[pid] = (refs,lists,p.get('citations',0))
+                elif kind=='review' and path=='reviews':
+                    scores[pid] = (e['quality'],)
+                elif kind=='list' and path=='lists' and (not args.get('catalog') or e['repo']==args['catalog']):
+                    scores[pid] = (lists,refs)
+        boards = {k:dict(b, stale=_age(b['date'])>90,
+                         rows=[dict(r, count=counts[k,r['model']]) for r in b['rows']])
+                  for k,b in self.boards.items()}
+        reviews = [dict({k:v for k,v in r.items() if k!='refs'}, count=counts[r['arxiv']],
+                         identified=len(set(r['refs']))) for r in self.reviews]
+        return dict(boards=boards,reviews=reviews,track=track,path=path), scores
 
 
 def channels(events, weights):
