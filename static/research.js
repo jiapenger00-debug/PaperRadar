@@ -144,6 +144,7 @@ function evidenceLinks(p) {
   return `<div class="evidence-links">${events.map(e=>{
     let label=e.label;
     if(e.kind==='review') label='查看综述原文';
+    if(e.kind==='reference') label=e.via+' · '+label;
     if(e.kind==='team') label+=` · ${e.model} · ${e.via||'作者单位'}`;
     return `<div>${externalResearchLink(e.url,label)}
       ${e.board && e.url!==e.board?externalResearchLink(e.board,'榜单'):''}</div>`;

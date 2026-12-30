@@ -149,7 +149,9 @@ class Index:
             self.by_id[aid].append(dict(review,kind='review',label='方法梳理' if seed.get('overview') else '前沿综述'))
             ref = dict(review, kind='reference', label='综述引用 · '+seed['title'], url=source)
             for cited in set(seed['refs']) - {aid}:
-                self.by_id[cited].append(ref)
+                anchor = seed.get('anchors',{}).get(cited)
+                self.by_id[cited].append(dict(ref,url=source.partition('#')[0]+'#'+anchor)
+                                         if anchor and seed['source']=='arXiv' else ref)
 
     def traced_teams(self, p):
         """Only organization indexes or verified affiliations can connect two searched works."""
@@ -236,7 +238,7 @@ class Index:
         boards = {k:dict(b, stale=not 0 <= _age(b['date']) <= 90,
                          rows=[describe(k,r) for r in b['rows']])
                   for k,b in self.boards.items()}
-        reviews = [dict({k:v for k,v in r.items() if k!='refs'}, count=counts[r['arxiv']],
+        reviews = [dict({k:v for k,v in r.items() if k not in ('refs','anchors')}, count=counts[r['arxiv']],
                          identified=len(set(r['refs']))) for r in self.reviews]
         return dict(boards=boards,reviews=reviews,track=track,path=path), scores
 

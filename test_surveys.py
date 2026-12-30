@@ -127,6 +127,21 @@ class Reviews(LibraryTest):
             self.assertEqual(get.call_count,2)
             self.assertEqual(get.call_args.kwargs['params']['filter'],'cited_by:W123')
 
+    def test_arxiv_links_jump_to_a_verified_bibliography_entry_and_hide_internal_map(self):
+        import surveys as s
+        seed=paper('2611.12345',version=2)
+        db.store([seed,paper('2510.00001','Robot motion'),paper('2510.00002','Robot simulation')])
+        with patch('surveys.metrics',return_value={}),patch('surveys.fetch') as get:
+            get.return_value.content=b'''
+                <li id="bib.bib18" class="ltx_bibitem ltx_bib_article">arXiv:2510.00001</li>
+                <li id="https://example.org" class="ltx_bibitem">arXiv:2510.00002</li>'''
+            self.assertEqual(s.refresh(),1)
+        data=self.client.get('/api/papers?view=research&path=references').json
+        self.assertNotIn('anchors',data['research']['reviews'][0])
+        urls={row['arxiv']:row['evidence'][0]['url'] for row in data['items']}
+        self.assertEqual(urls['2510.00001'],'https://arxiv.org/html/2611.12345v2#bib.bib18')
+        self.assertEqual(urls['2510.00002'],'https://arxiv.org/html/2611.12345v2#bib')
+
     def test_reuse_cache_on_failure_and_no_private_text_sent(self):
         import surveys as s
         p=paper('2611.12345',version=2)

@@ -126,7 +126,7 @@ def daily_metrics(seeds):
     return {aid:values[aid] for aid in ids if values[aid] is not None}
 
 
-def bibliography(html, seed):
+def bibliography(html, seed, anchors=None):
     # Confine matches to LaTeXML references, not example numbers or links in the body.
     bib = SoupStrainer('li', class_=re.compile(r'(?:^|\s)ltx_bibitem(?:\s|$)'))
     soup = BeautifulSoup(html, 'html.parser', parse_only=bib)
@@ -136,17 +136,20 @@ def bibliography(html, seed):
         ids = set(REFERENCE.findall(content))
         if len(ids) == 1:
             result.update(ids)
+            anchor = li.get('id','')
+            if anchors is not None and re.fullmatch(r'[A-Za-z][\w.:-]{0,99}',anchor):
+                anchors.setdefault(next(iter(ids)),anchor)
     result.discard(seed)
     return sorted(result, reverse=True)[:1200]
 
 
-def references(seed):
+def references(seed, anchors=None):
     aid = seed['arxiv']
     suffix = 'v' + str(seed['version']) if seed.get('version') else ''
     try:
         page = fetch('https://arxiv.org/html/' + aid + suffix, timeout=(4, 9))
         if len(page.content) <= 12_000_000:
-            refs = bibliography(page.content, aid)
+            refs = bibliography(page.content, aid, anchors)
             if refs:
                 return 'arXiv', refs
     except RequestException:
@@ -195,13 +198,16 @@ def refresh():
         cached = old.get(aid)
         seed = {k:p[k] for k in ('arxiv','title','version','date','quality','work','citations',
                                  'topics','curated','overview') if k in p}
-        if (cached and cached.get('version') == seed.get('version')
+        if (cached and (cached['source']!='arXiv' or 'anchors' in cached)
+                and cached.get('version') == seed.get('version')
                 and (today-date.fromisoformat(cached['checked'])).days < 7):
             keep.append(dict(cached, **seed))
             continue
         try:
-            source, refs = references(seed)
-            keep.append(dict(seed, checked=today.isoformat(), source=source, refs=refs))
+            anchors = {}
+            source, refs = references(seed, anchors)
+            keep.append(dict(seed, checked=today.isoformat(), source=source, refs=refs,
+                             anchors={r:anchors[r] for r in refs if r in anchors}))
         except (RequestException, ValueError, KeyError):
             failed += 1
             if cached:
