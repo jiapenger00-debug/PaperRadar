@@ -180,14 +180,14 @@ def web(q):
 def local(q):
     import evidence
     index = evidence.Index()
-    review_query = evidence.ReviewQuery(q)
+    review_query = evidence.ReviewQuery(q,index)
     queries = {q,expand(q)}
     ranked = []
     with db.database() as conn:
         for row in conn.execute('SELECT id,meta FROM papers'):
             p = json.loads(row['meta'])
             if review_query.active:
-                score = review_query.score(p,index.links(p))
+                score, _ = review_query.match(p,index.links(p))
                 if score:
                     ranked.append((score,p['date'],dict(p,_pid=row['id'])))
                 continue

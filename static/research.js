@@ -141,10 +141,12 @@ async function editList(repo,action) {
 
 function evidenceLinks(p) {
   const events=p.evidence||[];
+  const match=p.reviewMatch;
   return `<div class="evidence-links">${events.map(e=>{
     let label=e.label;
     if(e.kind==='review') label='查看综述原文';
-    if(e.kind==='reference') label=e.via+' · '+label;
+    if(e.kind==='reference') label=(match?.seeds?.includes(e.seed)?'相关综述 · ':'')+e.via+' · '+label;
+    if(e.kind==='list' && match?.repos?.includes(e.repo)) label='主题清单 · '+label;
     if(e.kind==='team') label+=` · ${e.model} · ${e.via||'作者单位'}`;
     return `<div>${externalResearchLink(e.url,label)}
       ${e.board && e.url!==e.board?externalResearchLink(e.board,'榜单'):''}</div>`;
@@ -153,7 +155,9 @@ function evidenceLinks(p) {
 
 function researchLine(p) {
   const events=p.evidence||[];
-  if (!events.length) return '';
+  const match=p.reviewMatch;
+  const field={title:'标题命中',abstract:'摘要提及',metadata:'文献信息匹配',list:'仅清单匹配'}[match?.field];
+  if (!events.length) return field?`<div class="research-line">${icons('Search')}${h(field)}</div>`:'';
   const details=state.view==='research';
   const refs=events.filter(e=>e.kind==='reference');
   const groups=events.filter(e=>e.kind==='list');
@@ -164,13 +168,18 @@ function researchLine(p) {
   const seed=events.find(e=>e.kind==='review');
   const labels=[];
   if (board) labels.push(board.label + (board.kind==='model'?' · 本方案':''));
-  if (refs.length) labels.push(`${refs.length} 篇综述引用`);
+  if (match?.seeds) {
+    labels.push(`${match.seeds.length} 篇相关综述引用`);
+    if (refs.length>match.seeds.length) labels.push(`另有 ${refs.length-match.seeds.length} 篇综述引用`);
+  } else if (refs.length) labels.push(`${refs.length} 篇综述引用`);
   if (groups.length && (details || groups.length>1)) labels.push(`${groups.length} 份清单收录`);
   if (review) labels.unshift((review.curated?'订阅清单 · ':'')+(review.overview?'方法梳理 · ':'')+
     `${review.source} · 识别到 ${review.identified} 个文献编号`+
     (review.citations==null?'':` · OpenAlex 被引 ${review.citations} 次`));
   if (seed && !details)labels.unshift(seed.label);
   if (!details && p.pick)labels.length=0;
+  if (field) labels.unshift(field);
+  else if (match?.seeds && !labels.length) labels.push(`${match.seeds.length} 篇相关综述引用`);
   if (!labels.length && !seed)return '';
   return `<div class="research-line">
     ${labels.length?`<details><summary>${icons('Link2')}${h(labels.join(' · '))}</summary>${evidenceLinks(p)}</details>`:''}

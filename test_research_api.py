@@ -117,3 +117,37 @@ class ResearchAPI(LibraryTest):
                   item('A survey of TAC agents','https://arxiv.org/abs/2612.91112','2026-12-01',
                        '论文',arxiv='2612.91112')])
         self.assertEqual([p['arxiv'] for p in search_sources.local('TAC综述')],['2612.91112'])
+
+    def test_survey_results_show_direct_mentions_before_list_context_only(self):
+        repo='samples/Awesome-TAC'
+        records, sections=classics.custom_records(repo,'## Surveys\n[Robot imitation](https://arxiv.org/abs/2610.20001)')
+        classics._change(repo,'add',records,sections)
+        with db.database() as conn:
+            conn.execute("""UPDATE papers SET meta=json_set(meta,'$.summary',?) WHERE id=6""",
+                         ('We review TAC applications.',))
+            conn.execute("UPDATE papers SET note='TAC' WHERE id=5")
+        db.store([item('A survey of TAC robots','https://arxiv.org/abs/2612.91113','2026-12-01',
+                       '论文',arxiv='2612.91113')])
+        q='TAC综述'
+        result=self.client.get('/api/papers',query_string={'q':q}).json['items']
+        self.assertEqual([p['id'] for p in result],[7,6,5])
+        self.assertEqual([p['reviewMatch']['field'] for p in result],['title','abstract','list'])
+        self.assertEqual(result[-1]['reviewMatch']['repos'],[repo])
+        self.assertEqual([p['_pid'] for p in search_sources.local(q)],[7,6,5])
+        self.assertTrue(all('reviewMatch' not in p for p in search_sources.local(q)))
+        self.assertNotIn('reviewMatch',db.paper(5))
+        refs=self.client.get('/api/papers',query_string={'q':q+'引用'}).json['items']
+        self.assertEqual([p['id'] for p in refs],[2,1])
+        self.assertEqual(refs[0]['reviewMatch']['seeds'],['2610.20001','2610.20002'])
+        classics.change_subscription(repo,'remove')
+        self.assertEqual([p['_pid'] for p in search_sources.local(q+'引用')],[2])
+
+    def test_unrelated_reviews_do_not_inflate_the_count_in_a_topic_query(self):
+        data=self.client.get('/api/papers',query_string={'q':'imitation综述引用'}).json['items']
+        self.assertEqual({p['id'] for p in data},{1,2})
+        self.assertEqual(len({p['score'] for p in data}),1)
+        for p in data:
+            self.assertEqual(p['reviewMatch'],{'seeds':['2610.20001']})
+        plain=self.client.get('/api/papers',query_string={'q':'综述引用'}).json['items']
+        self.assertEqual(plain[0]['id'],2)
+        self.assertNotIn('reviewMatch',plain[0])

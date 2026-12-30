@@ -7,7 +7,7 @@ import re
 from aslite import db
 import benchmarks
 import classics
-from discovery import PATTERNS, search_rank, search_text
+from discovery import PATTERNS, search_text
 import surveys
 
 
@@ -27,7 +27,7 @@ class ReviewQuery:
     _suffix = re.compile(r'(?:的\s*)?(?:(?:最新|热门|近期|前沿)\s*)?(?:综述|文献回顾)(引用|参考文献)?(?:论文)?$'
                          r'|(?:^|\s)(?:surveys?|(?:literature )?reviews?)$', re.I)
 
-    def __init__(self, query):
+    def __init__(self, query, index=None):
         from search_sources import expand
         q = query.strip()
         match = self._suffix.search(q)
@@ -40,39 +40,55 @@ class ReviewQuery:
         self.aliases = [pattern for pattern in surveys.keywords() if pattern.fullmatch(subject)]
         if not self.aliases and re.fullmatch(r'[A-Z]{2,5}',subject):
             self.aliases = [re.compile(r'(?<!\w)'+subject+r'(?!\w)',re.I)]
-        self.sections = defaultdict(list)
-        if self.references:
-            for repo,info in classics.subscriptions().items():
-                for aid in info.get('reviews',[]):
-                    self.sections[aid].append(repo)
+        self.seeds = None
+        if self.references and subject:
+            self.seeds = self._matching_seeds(index or Index())
 
-    def score(self, paper, events):
-        seed = next((e for e in events if e['kind']=='review'),None)
-        refs = [e for e in events if e['kind']=='reference']
+    def _matching_seeds(self, index):
+        # Resolve the subject once per review, including abstract mentions, without
+        # copying entire abstracts into every citation or looking at private notes.
+        matches = set()
+        with db.database() as conn:
+            for seed in index.reviews:
+                aid = seed['arxiv']
+                row = conn.execute('SELECT meta FROM aliases JOIN papers ON id=paper WHERE key=?',
+                                   ('arxiv:'+aid,)).fetchone()
+                paper = json.loads(row[0]) if row else {}
+                paper.update(title=seed['title'], arxiv=aid, topics=seed['topics'])
+                if self._field(paper, index.catalogs)[0]:
+                    matches.add(aid)
+        return matches
+
+    def match(self, paper, events):
         if self.references:
-            if not refs:
-                return 0
-            # Filter on the citing reviews. A cited work need not use a later term.
-            parents = (' '.join((e['title'],e['seed'],*e['topics'],*self.sections[e['seed']])) for e in refs)
-            if self.terms[0] and not any(self._match(parent) for parent in parents):
-                return 0
-            return 1+len(refs)
+            refs = sorted({e['seed'] for e in events if e['kind']=='reference'
+                           and (self.seeds is None or e['seed'] in self.seeds)})
+            return (1+len(refs) if refs else 0, {'seeds':refs} if self.seeds is not None else None)
+        seed = next((e for e in events if e['kind']=='review'),None)
         if not seed and not surveys.is_review(paper):
-            return 0
-        context = link_text([e for e in events if e['kind']=='list'])
-        # Include the public collection names, never note text or another review's title.
-        source = dict(paper, note='')
-        relevance = 0 if self.aliases else max(search_rank(source,terms,context) for terms in self.terms)
-        for pattern in self.aliases:
-            if pattern.search(paper['title']):
-                relevance = max(relevance, 18)
-            elif pattern.search(paper['summary']):
-                relevance = max(relevance, 2)
-            elif pattern.search(context):
-                relevance = max(relevance, 1)
-        if self.terms[0] and not relevance:
-            return 0
-        return 1 + relevance + (seed['quality'] if seed else 0)
+            return 0, None
+        catalogs = {e['repo']:e['label'] for e in events if e['kind']=='list'}
+        relevance, detail = self._field(paper, catalogs) if self.terms[0] else (1, None)
+        if not relevance:
+            return 0, None
+        return relevance + (seed['quality'] if seed else 0), detail
+
+    def _field(self, paper, catalogs):
+        if self._match(paper['title']):
+            return 20, {'field':'title'}
+        abstract = paper.get('summary','')
+        if self._match(abstract):
+            return 8, {'field':'abstract'}
+        data = ' '.join([paper['title'],abstract,paper.get('authors',''),paper.get('arxiv',''),
+                         *paper.get('orgs',[]),*paper.get('categories',[]),*paper.get('topics',[]),
+                         *paper.get('shortnames',[])])
+        if self._match(data):
+            return 4, {'field':'metadata'}
+        repos = [repo for repo in paper.get('classics',[]) if repo in catalogs
+                 and self._match(repo+' '+catalogs[repo])]
+        if repos:
+            return 1, {'field':'list','repos':repos}
+        return 0, None
 
     def _match(self, text):
         if self.aliases:
