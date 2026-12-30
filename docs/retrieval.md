@@ -62,9 +62,11 @@
 
 同一条工作在同一个模型下只显示最强关联。多个赛道重复出现时只取最强榜单信号。按名次乘以 `1 − 0.045 × (名次 − 1)`，再按 90 天半衰期折减。超过 90 天或日期异常的快照不加分。评测方代交不会直接赋予论文机构署名。搜索后拓展同一榜单团队时要求可核对的机构索引或作者单位，并要求启用研究线索和机构权重。
 
-### GitHub 论文集
-
 更新榜单时会单独读取 [XPolicyLab 的评测代码索引](https://github.com/XPolicyLab/XPolicyLab)。只关联名称相符或已有核对记录的方案，跳过指向多个目录的歧义项。评测代码链接与原始论文分别展示，代码目录本身不会证明作者归属，也不会提高榜单得分。
+
+例如，[GO-3 Nano Preview 的评测说明](https://github.com/XPolicyLab/XPolicyLab/blob/main/policy/GO_3_Nano_preview/README.md)把 [GE-Act 2.0](https://arxiv.org/abs/2609.05588)列为方法参考，界面将它放在团队其他工作中。[Awomo-0.5 技术报告](https://arxiv.org/abs/2612.11741)与 0.6 版按同系列展示。评测方提交的通用模型保留其原始类别，可查阅 [GPT-5.5 系统卡](https://deploymentsafety.openai.com/gpt-5-5)、[GPT-6 Astra 系统卡](https://deploymentsafety.openai.com/gpt-6-astra)和 [DeepSeek 的相关系列报告](https://api-docs.deepseek.com/news/news260910/)。具体得分请以榜单为准。
+
+### GitHub 论文集
 
 在原有三份清单之外，新增 [Agentic Robots 综述配套清单](https://github.com/chonghanqin/Awesome-Agentic-Robots)、[Embodied Agents 的机器人相关条目](https://github.com/NJUAgent/Awesome-Embodied-Agents) 和 [Agentic Robotics 近期 120 篇](https://github.com/YanjieZe/awesome-agentic-robotics)。自选仓库读取默认分支的公开 README，按 arXiv 编号去重，不执行仓库代码。自选列表的综述栏目优先，单个仓库最多保留 500 篇。缺失元数据的记录等待 arXiv 补全，在此之前不会因为收录次数获得线索加分。
 

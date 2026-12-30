@@ -106,6 +106,75 @@ class Boards(unittest.TestCase):
 
 
 class BoardCache(LibraryTest):
+    def test_official_report_retries_only_when_no_bytes_have_arrived(self):
+        import benchmarks as b
+        from requests import ReadTimeout
+        from unittest.mock import MagicMock
+        url=b.REPORTS['GPT-5.5'][-1]
+        response=MagicMock(status_code=200)
+        response.__enter__.return_value=response
+        response.iter_content.return_value=[b'%PDF-valid',b'%%EOF']
+        with patch('benchmarks.fetch',side_effect=[ReadTimeout(),response]) as get:
+            result=BytesIO()
+            b.write_report(url,result)
+            self.assertEqual(get.call_count,2)
+            self.assertEqual(result.getvalue(),b'%PDF-valid%%EOF')
+        def partial():
+            yield b'%PDF-unfinished'
+            raise ReadTimeout()
+        response.iter_content.return_value=partial()
+        with patch('benchmarks.fetch',return_value=response) as get,self.assertRaises(ReadTimeout):
+            b.write_report(url,BytesIO())
+        get.assert_called_once()
+
+    def test_general_model_cards_and_previous_versions_do_not_claim_robot_credits(self):
+        import benchmarks as b
+        import evidence
+        data=dojo()
+        data['sim'][1]=row('GPT-5.5','RoboDojo Team')
+        data['sim'].extend([row('DeepSeek-Flash','RoboDojo Team',rank=2),
+                            row('GPT-6-Astra','RoboDojo Team',rank=3)])
+        snap=b.parse_dojo(data)
+        db.set_value('board_dojo',json.dumps(snap))
+        with patch('benchmarks.hydrate',return_value=[]):
+            records=list(b.works())
+        self.assertEqual(len(records),3)
+        index=evidence.Index()
+        for p in records:
+            self.assertNotIn('具身智能',p['topics'])
+            self.assertIn(p['pdf'],b.REPORT_URLS)
+            link,=index.links(p)
+            self.assertEqual(link['team'],p['orgs'][0])
+            self.assertEqual(link['kind'],'family' if link['team']=='DeepSeek' else 'model')
+        self.assertEqual(b._entry('Awomo-0.6','Awomo',75)['family'],['2612.11741'])
+        self.assertIn('2609.05588',b.TEAM_PAPERS['AGIBOT'])
+        self.assertFalse(b._entry('GO-3 Nano Preview','AGIBOT',85)['papers'])
+
+    def test_huggingface_report_only_redirects_to_the_known_distribution_host(self):
+        import benchmarks as b
+        from unittest.mock import MagicMock
+        url=b.REPORTS['DeepSeek-Flash'][-1]
+        mirror='https://us.aws.cdn.hf.co/content/file.pdf?expires=123'
+        for location in (mirror, 'http://us.aws.cdn.hf.co/file.pdf',
+                         'https://us.aws.cdn.hf.co.invalid/x', 'https://wrong@us.aws.cdn.hf.co/x'):
+            redirect=MagicMock(status_code=302,headers={'Location':location})
+            good=MagicMock(status_code=200)
+            good.iter_content.return_value=[b'%PDF-model',b'%%EOF']
+            with self.subTest(location=location),patch('benchmarks.fetch') as get:
+                get.side_effect=[redirect,good]
+                redirect.__enter__.return_value=redirect
+                good.__enter__.return_value=good
+                if location==mirror:
+                    output=BytesIO()
+                    b.write_report(url,output)
+                    self.assertTrue(output.getvalue().startswith(b'%PDF-'))
+                    self.assertEqual(get.call_args.args[0],mirror)
+                    self.assertFalse(get.call_args.kwargs['allow_redirects'])
+                else:
+                    with self.assertRaises(ValueError):
+                        b.write_report(url,BytesIO())
+                    self.assertEqual(get.call_count,1)
+
     def test_public_evaluation_code_stays_separate_from_publication_evidence(self):
         import benchmarks as b
         data=dojo()

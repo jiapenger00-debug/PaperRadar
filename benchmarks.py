@@ -6,7 +6,7 @@ import time
 from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
-from requests import HTTPError
+from requests import HTTPError, RequestException, Timeout
 
 from aslite import db
 from aslite.arxiv import get_response, parse_response
@@ -55,6 +55,11 @@ GUIDES = {
     'EffectWAM-Preview': ('https://huggingface.co/haocui/xx-wam-mem-0.5-preview', (), ('2611.32053',)),
     'Riemann-RUA': ('https://huggingface.co/bolwang/Riemann-RUA-27B', (), ()),
     'Noe-0-Preview': ('https://lab.noematrix.ai/blog/1-noe-0-research-preview/', (), ()),
+    'Awomo-0.6': ('https://huggingface.co/WestlakeDI/Awomo-0.6I', (), ('2612.11741',)),
+    'GO-3 Nano Preview': ('https://github.com/XPolicyLab/XPolicyLab/blob/main/policy/GO_3_Nano_preview/README.md', (), ()),
+    'GPT-5.5': ('https://deploymentsafety.openai.com/gpt-5-5', (), ()),
+    'GPT-6-Astra': ('https://deploymentsafety.openai.com/gpt-6-astra', (), ()),
+    'DeepSeek-Flash': ('https://api-docs.deepseek.com/news/news260910/', (), ()),
 }
 # Primary publications without an arXiv identifier. Unknown publication dates stay empty.
 REPORTS = {
@@ -69,15 +74,28 @@ REPORTS = {
     'GROOT-N1.7': ('NVIDIA Isaac GR00T N1.7: Open Reasoning VLA Model for Humanoid Robots',
                    'NVIDIA Research', '2026-04-17', '面向人形机器人的开放推理视觉语言动作模型。', ''),
     'Noe-0-Preview': ('Noe-0 Research Preview', 'Noematrix', '', '机器人世界模型与动作模型的研究预览，涵盖真实场景数据采集和训练。', ''),
+    'GPT-5.5': ('GPT-5.5 System Card', 'OpenAI', '2026-04-23',
+                'OpenAI 介绍 GPT-5.5 的能力评估、安全测试和部署措施。榜单成绩可在原榜单核对。',
+                'https://deploymentsafety.openai.com/gpt-5-5/gpt-5-5.pdf'),
+    'GPT-6-Astra': ('GPT-6 Astra System Card', 'OpenAI', '2026-09-03',
+                    'OpenAI 记录 GPT-6 Astra 的能力、安全评估与部署措施。榜单成绩可在原榜单核对。',
+                    'https://deploymentsafety.openai.com/gpt-6-astra/gpt-6-astra.pdf?download=1'),
+    'DeepSeek-Flash': ('DeepSeek-V4.1-Flash Technical Report', 'DeepSeek', '2026-09-10',
+                       'DeepSeek 介绍 V4.1 Flash 的架构与能力。榜单仅提供系列简称，具体评测版本待核对。',
+                       'https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/resolve/main/DeepSeek_V41_Tech_Report.pdf'),
 }
+GENERAL_MODELS = {'GPT-5.5','GPT-6-Astra','DeepSeek-Flash'}
+# Reports related to a board entry but not known to describe that exact version.
+FAMILY_REPORTS = {'DeepSeek-Flash':'DeepSeek-Flash','CloudRobo-WM-Preview':'CloudRobo-WM'}
 REPORT_URLS = frozenset(entry[-1] for entry in REPORTS.values() if entry[-1])
 # Evaluator submissions have no company in the source. Show the project/author group
 # separately, using only the project or paper referenced in GUIDES.
 MAKERS = {'Pi-05':'Physical Intelligence', 'GROOT-N1.7':'NVIDIA', 'Xiaomi-Robotics-0':'Xiaomi Robotics',
+          **{name:REPORTS[name][1] for name in GENERAL_MODELS},
           'GalaxeaVLA (G0)':'Galaxea Team', 'InternVLA-A1':'Shanghai AI Lab',
           'X-VLA':'Tsinghua AIR & Shanghai AI Lab'}
 # Author affiliations in the papers, independent of model/version identity.
-TEAM_PAPERS = {'Riemann Dynamics': ('2612.28879','2608.27033')}
+TEAM_PAPERS = {'Riemann Dynamics': ('2612.28879','2608.27033'), 'AGIBOT': ('2609.05588',)}
 # Never construct a network address from an arbitrary team name.
 PROFILES = {'GALBOT': 'Galbot', 'GigaAI': 'open-gigaai', 'DeepCybo': 'DeepCybo',
             'Shanghai AI Lab': 'InternRobotics'}
@@ -362,10 +380,11 @@ def works():
     published = set()
     for row in rows:
         ids.extend(row['papers'] + row['family'])
-        name = row['model']
+        name = FAMILY_REPORTS.get(row['model'],row['model'])
         if name in REPORTS and name not in published:
             title, team, stamp, summary, pdf = REPORTS[name]
-            report = item(title, GUIDES[name][0], stamp, '技术报告', team, topics=['具身智能'],
+            topic = '通用 AI' if name in GENERAL_MODELS else '具身智能'
+            report = item(title, GUIDES[name][0], stamp, '技术报告', team, topics=[topic],
                           summary=summary, research_backfill=True)
             if pdf:
                 report['pdf'] = pdf
@@ -379,16 +398,40 @@ def works():
     yield from hydrate(ids)
 
 
+def _copy_pdf(response, out):
+    if response.status_code != 200:
+        raise ValueError('报告来源地址有变，请打开原文核对')
+    for block in response.iter_content(65536):
+        if out.tell()+len(block)>128*1024*1024:
+            raise ValueError('报告超过 128 MB，请从官网手动下载')
+        out.write(block)
+
+
+def _report_response(url):
+    # Retry only connection/response setup. A partial PDF must never be appended to.
+    options = dict(stream=True, timeout=(20, 60), allow_redirects=False)
+    try:
+        return fetch(url, **options)
+    except Timeout:
+        return fetch(url, **options)
+
+
 def write_report(url, out):
     if url not in REPORT_URLS:
         raise ValueError('未知的报告地址')
-    with fetch(url, stream=True, timeout=(6, 40), allow_redirects=False) as response:
-        if response.status_code != 200:
-            raise ValueError('报告来源地址有变，请打开原文核对')
-        for block in response.iter_content(65536):
-            if out.tell()+len(block)>128*1024*1024:
-                raise ValueError('报告超过 128 MB，请从官网手动下载')
-            out.write(block)
+    with _report_response(url) as response:
+        if url != REPORTS['DeepSeek-Flash'][-1] or response.status_code != 302:
+            return _copy_pdf(response,out)
+        # This specific Hugging Face file is delivered through a short-lived CDN URL.
+        location = response.headers.get('Location','')
+    parts = urlsplit(location)
+    if parts.scheme != 'https' or parts.netloc not in ('us.aws.cdn.hf.co','cas-bridge.xethub.hf.co'):
+        raise ValueError('报告分发地址有变，请打开原文核对')
+    try:
+        with _report_response(location) as response:
+            _copy_pdf(response,out)
+    except RequestException:
+        raise ValueError('报告下载暂时不可用，请稍后重试') from None
 
 
 def find_models():

@@ -136,7 +136,10 @@ class Index:
                 direct = dict(base, kind='model', label=label)
                 if row.get('adapter'):
                     direct['adapter'] = row['adapter']
-                if row['url'] and model in benchmarks.REPORTS:
+                if model in benchmarks.FAMILY_REPORTS:
+                    url = benchmarks.GUIDES[benchmarks.FAMILY_REPORTS[model]][0]
+                    self.by_url[url].append(dict(base, kind='family', label=label+' · 同系列'))
+                elif row['url'] and model in benchmarks.REPORTS:
                     self.by_url[row['url']].append(direct)
                 for aid in row['papers']:
                     self.by_id[aid].append(direct)
@@ -150,7 +153,9 @@ class Index:
                 origin = dict(base, kind='team', label=f"{team} · 榜单团队的其他工作", url=board['url'])
                 self.by_team[team.casefold()].append(origin)
                 for aid in benchmarks.TEAM_PAPERS.get(team, ()):
-                    self.by_id[aid].append(dict(origin, url='https://arxiv.org/html/'+aid, via='原文作者单位'))
+                    method = model=='GO-3 Nano Preview' and aid=='2609.05588'
+                    self.by_id[aid].append(dict(origin, url=row['url'] if method else 'https://arxiv.org/html/'+aid,
+                                                via='评测代码所列方法参考' if method else '原文作者单位'))
                 index = indexes.get(team, {})
                 for aid in index.get('ids',[]):
                     self.by_id[aid].append(dict(origin, url=index['url'], via='机构论文页'))
