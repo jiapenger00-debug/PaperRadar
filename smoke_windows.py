@@ -21,6 +21,7 @@ def check_archive(exe):
     assert not any(name.startswith('data/') or Path(name).name=='.env'
                    or name.endswith(('.sqlite3','.pdf')) for name in entries)
     required = {'templates/index.html','static/app.js','paperRadar.ico'.lower(),'glossary.txt',
+                'static/research.js','static/research.css',
                 'topics.json','institutions.json','playwright/driver/node.exe',
                 'playwright/driver/package/cli.js','pypdfium2_raw/pdfium.dll'}
     assert not required-entries, required-entries
@@ -111,8 +112,13 @@ def run(folder, original=Path(__file__).resolve().with_name('PaperRadar.exe')):
     session.headers['X-Radar']='1'
     path = f'{url}/api/papers/{pid}'
     with launch(cmd,session,url):
-        for route in ('/static/app.js','/api/state'):
+        for route in ('/static/app.js','/static/research.js','/static/research.css','/api/state'):
             session.get(url+route,timeout=5).raise_for_status()
+        state=session.get(url+'/api/state',timeout=5).json()
+        assert not state['subscriptions'] and len(state['catalogs'])>=6
+        research=session.get(url+'/api/papers?view=research',timeout=5).json()['research']
+        assert not research['boards'] and not research['reviews']
+        assert session.get(url+'/api/picks',timeout=5).json()['weights']['evidence']==15
         for route in ('/','/daily','/lab','/settings','/explore',f'/reader/{pid}',f'/write/{pid}'):
             page = session.get(url+route,timeout=5)
             page.raise_for_status()
@@ -130,6 +136,17 @@ def run(folder, original=Path(__file__).resolve().with_name('PaperRadar.exe')):
         assert results['done'] and results['items'][0]['local']==pid
         assert session.get(url+'/api/interests').json()['terms'][0]['term']=='offline'
         assert session.get(url+'/api/papers?view=personal').json()['items'][0]['id']==pid
+        import json
+        import benchmarks
+        from test_benchmarks import dojo
+        data=benchmarks.parse_dojo(dojo())
+        data['tracks']['agent'][0]['papers']=['2611.10001']
+        db.set_value('board_dojo',json.dumps(data))
+        db.store([item('Robot navigation','https://arxiv.org/abs/2611.10001','2026-11-01',
+                       '论文',arxiv='2611.10001')])
+        found=session.get(url+'/api/papers?view=research&track=agent&model=Act',timeout=5).json()
+        assert found['total']==1 and found['items'][0]['evidence'][0]['kind']=='model'
+        assert found['research']['boards']['agent']['rows'][0]['matches']['model']==1
         config = session.get(url+'/api/translation').json()
         assert config['secure']
         assert not config['providers']['minimax']['configured']
