@@ -23,6 +23,10 @@ dialog[data-mode=profile] {width:min(660px,94vw)}
 .profileRow {font-size:13px;line-height:1.65;border-top:1px solid var(--line);padding:8px 0}
 .profileRow button {color:var(--blue)}
 .profileRow>div {min-width:0}
+#pinInterest {margin:10px 0}
+#interestKeyword {flex:1}
+.interestActions {display:flex;gap:12px}
+.surveyOption {justify-content:flex-start;gap:6px;margin-bottom:10px}
 :root {
   --blue:#315ef6; --ink:#19233b; --gray:#647189; --line:#e4e8f1; --pale:#edf2ff;
   --side:224px; --gutter:clamp(24px,3.05vw,64px);

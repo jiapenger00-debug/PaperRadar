@@ -17,7 +17,7 @@ from similarity import features, tokens
 interests = Blueprint('interests',__name__)
 DAY = 86400
 MAX_ROWS = 1000
-TITLES = dict(search='搜索',search_paper='搜索后选阅',dwell='有效阅读',read='标为已读',highlight='高亮',
+TITLES = dict(search='搜索',search_paper='搜索后选阅',keyword='主动关注',dwell='有效阅读',read='标为已读',highlight='高亮',
               prior='历史阅读',vote='感兴趣')
 HALF_LIFE = dict(search=14,search_paper=120,dwell=45,read=45,highlight=60,prior=30,vote=90)
 WEIGHTS = dict(search=1.0,search_paper=7.0,dwell=1.4,read=2.0,highlight=2.6,prior=1.1,vote=4.5)
@@ -28,6 +28,40 @@ def entities(paper):
              if len(part.strip())>=3 and part.strip().casefold()!='et al.'}
     orgs={name.strip().casefold():name.strip() for name in paper.get('orgs',[]) if name.strip()}
     return authors,orgs
+
+
+def alias_pattern(aliases):
+    terms = [r'[\s-]+'.join(map(re.escape, re.split(r'[\s-]+', alias))) for alias in aliases]
+    return re.compile(r'(?<!\w)(?:'+ '|'.join(terms)+r')(?!\w)',re.I)
+
+
+def keyword_value(value,details):
+    if not isinstance(value,str) or not 2<=len(value.strip())<=100:
+        abort(400,'请输入 2 到 100 个字符的研究关键词')
+    text=' '.join(value.split())
+    if not re.search(r'\w',text) or re.search(r'://|@|(?:sk-|ghp_|github_pat_|bearer\s)|[a-z0-9_-]{35,}',text,re.I):
+        abort(400,'请填写研究关键词')
+    for keyword, detail in details.items():
+        if alias_pattern([keyword,detail['label'],*detail['aliases']]).fullmatch(text):
+            return keyword
+    return expand(text).casefold()
+
+
+def update_keywords(conn,action,value):
+    conn.execute('BEGIN IMMEDIATE')
+    details=conn.execute("SELECT value FROM settings WHERE key='interest_keyword_details'").fetchone()
+    value=keyword_value(value,json.loads(details[0]) if details else {})
+    row=conn.execute("SELECT value FROM settings WHERE key='interest_keywords'").fetchone()
+    keywords=json.loads(row[0]) if row else []
+    if action=='pin':
+        if value in keywords:
+            return
+        if len(keywords)>=20:
+            abort(400,'最多保存 20 个主动关注的关键词')
+        keywords.append(value)
+    elif value in keywords:
+        keywords.remove(value)
+    conn.execute("INSERT OR REPLACE INTO settings VALUES('interest_keywords',?)",(json.dumps(keywords),))
 
 
 def record(conn,kind,sample,value=1):
@@ -75,12 +109,19 @@ def normalize(mapping):
 
 
 @lru_cache(maxsize=1)
-def corpus(records):
+def corpus(records,aliases=()):
     """Bound the cached vectors and reuse them across profile updates and pagination."""
     docs={}
     df=Counter()
+    patterns=[(term,alias_pattern(names)) for term,names in aliases]
     for pid,title,abstract in records:
-        counts=features(title,abstract[:2200])
+        abstract=abstract[:2200]
+        counts=features(title,abstract)
+        for term,pattern in patterns:
+            if pattern.search(title):
+                counts[term]=8
+            elif pattern.search(abstract):
+                counts[term]=3
         df.update(counts.keys())
         docs[pid]=counts
     idf={word:1+log((len(records)+1)/(1+n)) for word,n in df.items()}
@@ -94,6 +135,8 @@ def corpus(records):
 
 def signal_weight(row,now):
     kind=row['kind']
+    if kind=='keyword':
+        return 5.0
     strength=WEIGHTS[kind]
     if kind=='search':
         strength*=1+.45*log(row['amount'])
@@ -121,6 +164,10 @@ class Profile:
         self.enabled=db.setting('learn_interests','1')=='1'
         self.strength=int(db.setting('interest_strength','40'))
         self.votes={}
+        self.keywords=json.loads(db.setting('interest_keywords','[]'))
+        details=json.loads(db.setting('interest_keyword_details','{}'))
+        self.keyword_labels={term:details[term]['label'] for term in self.keywords if term in details}
+        self.prefer_surveys=db.setting('interest_prefer_surveys','0')=='1'
         self.history=[]
         self.summary=Counter()
         self.topics=Counter()
@@ -139,16 +186,18 @@ class Profile:
         with db.database() as conn:
             rows=conn.execute('SELECT * FROM interest_signals WHERE touched>=? ORDER BY touched DESC,id DESC',
                               (now-180*DAY,)).fetchall()
+        rows.extend(dict(kind='keyword',sample=word) for word in self.keywords)
         if not rows:
             return
         lookup={p['id']:p for p in library}
-        self.vectors=corpus(tuple((p['id'],p['title'],p['summary']) for p in library))
+        aliases=tuple((term,(term,*details[term]['aliases'])) for term in self.keywords if term in details)
+        self.vectors=corpus(tuple((p['id'],p['title'],p['summary']) for p in library),aliases)
         self.votes={int(r['sample']):r['amount'] for r in rows if r['kind']=='vote'}
         pos,neg=Counter(),Counter()
         sources=defaultdict(Counter)
         for row in rows:
             kind=row['kind']
-            query=kind=='search'
+            query=kind in ('search','keyword')
             pid=None if query else int(row['sample'])
             if not query and pid not in lookup:
                 continue
@@ -157,7 +206,7 @@ class Profile:
             weight=signal_weight(row,now)
             label='少推荐' if dislike else TITLES[kind]
             muted=not dislike and self.votes.get(pid)==-1
-            if inspect:
+            if inspect and kind!='keyword':
                 self.summary[label]+=1
                 self.history.append(dict(id=row['id'],label=label,title=title,amount=row['amount'],kind=kind,
                     muted=muted,date=datetime.fromtimestamp(row['touched']).strftime('%m-%d %H:%M')))
@@ -175,7 +224,10 @@ class Profile:
                 for topic in topics:
                     self.topics[topic]+=weight*(-.6 if dislike else 1)/len(topics)
             if query:
-                vector=normalize({k:1.5 if ' ' in k else 1 for k in features(title,'')})
+                if kind=='keyword' and title in self.keyword_labels:
+                    vector={title:1.0}
+                else:
+                    vector=normalize({k:1.5 if ' ' in k else 1 for k in features(title,'')})
             else:
                 vector=self.vectors[pid]
             if not vector:
@@ -202,7 +254,8 @@ class Profile:
         total=sum(n for n in self.topics.values() if n>0)
         topics=[dict(name=k,share=round(n/total*100)) for k,n in self.topics.most_common() if n>0]
         return dict(enabled=self.enabled,strength=self.strength,total=len(self.history),summary=self.summary,
-                    recent=self.history[:limit],topics=topics,terms=[dict(term=k,share=round(n/terms[0][1]*100),
+                    preferSurveys=self.prefer_surveys,keywordLabels=self.keyword_labels,
+                    recent=self.history[:limit],topics=topics,keywords=self.keywords,terms=[dict(term=k,share=round(n/terms[0][1]*100),
                     source=self.origin[k]) for k,n in terms])
 
     def apply(self,p):
@@ -236,12 +289,11 @@ class Profile:
             pick['reasons'].insert(0,'已选择少推荐')
         elif words and positive>.012:
             label=self.origin[words[0][0]]
-            reason={'搜索':'匹配搜索','搜索后选阅':'与你搜索后选阅的论文相似','感兴趣':'与你感兴趣的论文相似','标为已读':'与已读论文相似',
+            reason={'搜索':'匹配搜索','搜索后选阅':'与你搜索后选阅的论文相似','主动关注':'匹配主动关注','感兴趣':'与你感兴趣的论文相似','标为已读':'与已读论文相似',
                     '高亮':'与高亮过的论文相似','有效阅读':'与你读过的论文相似','历史阅读':'与历史阅读相似'}
             pick['reasons'].insert(0,reason[label]+' · '+' / '.join(w for w,_ in words))
         if penalty>.03:
             pick['reasons'].append('与少推荐内容相似，已降权')
-
 
     def apply_search_priority(self,p,vector):
         if not self.search_papers or p['id'] in self.search_ids:
@@ -291,6 +343,11 @@ def change_profile():
     with db.database() as conn:
         if action=='clear':
             conn.execute('DELETE FROM interest_signals')
+        elif action in ('pin','unpin'):
+            update_keywords(conn,action,d.get('q'))
+        elif action=='prefer_surveys' and type(d.get('value')) is bool:
+            conn.execute("INSERT OR REPLACE INTO settings VALUES('interest_prefer_surveys',?)",
+                         ('1' if d['value'] else '0',))
         elif action=='remove' and type(d.get('id')) is int and 0<d['id']<2**63:
             conn.execute('DELETE FROM interest_signals WHERE id=?',(d['id'],))
         elif action=='pause' and type(d.get('paused')) is bool:

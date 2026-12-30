@@ -2,6 +2,7 @@
 from datetime import date, timedelta
 import json
 from math import log1p, sqrt
+import re
 
 from aslite import db
 from discovery import TOPICS, PATTERNS
@@ -10,6 +11,8 @@ from interests import Profile
 
 WEIGHTS = dict(topic=30, org=20, saved=20, community=15, influence=10, artifacts=5)
 DEFAULT = dict(weights=WEIGHTS, topics=[t for t in TOPICS if t != '通用 AI'], limit=15)
+SURVEY_TITLE = re.compile(r'\b(?:an? (?:comprehensive )?survey|systematic(?: literature)? review|literature review|'
+                          r'survey (?:of|on)|review of|survey and taxonomy)\b|综述|系统性回顾',re.I)
 
 
 def settings(data=None):
@@ -95,9 +98,14 @@ def rank(library, selected, focus, daily, personal=False):
             weight = min(1.5, prefs['weights']['saved'] / 20)
             match += weight * min(1, similarity_sum / sqrt(saved_count))
         p['pick']['match'] = match
+        if (personal and profile.prefer_surveys and match>=.05
+                and SURVEY_TITLE.search(p['title'])):
+            p['pick']['survey']=True
+            p['pick']['reasons'].insert(0,'综述优先')
     week = (today - timedelta(days=6)).isoformat()
     selected.sort(key=lambda p: (p['pick'].get('feedback')!=-1,p['pick'].get('search_priority',0),
                                  daily and p['date'] >= week,
+                                 p['pick'].get('survey',False),
                                  int(20*p['pick']['match']) if personal else 0,
                                  p['pick']['score'] if p['pick']['score'] is not None else -1,
                                  len(p['pick']['available']), p['date'], p['id']), reverse=True)

@@ -1,4 +1,5 @@
 from datetime import date,timedelta
+import json
 from unittest.mock import patch
 
 from aslite import db
@@ -112,3 +113,29 @@ class InterestTest(LibraryTest):
         self.action('clear')
         db.init()
         self.assertEqual(self.profile()['total'],0)
+
+    def test_pinned_keyword_aliases_and_survey_order(self):
+        keyword='efficient cache reuse'
+        db.set_value('interest_keyword_details',json.dumps({
+            keyword:{'label':'ECR (Efficient Cache Reuse)','aliases':['ECR','cache reuse']},
+        }))
+        study,survey,unrelated=db.store([
+            item('New Results for ECR','https://example.org/study','2026-12-01','论文'),
+            item('Efficient Cache Reuse: A Survey','https://example.org/survey','2026-12-01','论文'),
+            item('A Survey of Robot Hands','https://example.org/unrelated','2026-12-01','论文'),
+        ])
+        self.action('pin',q='ECR (Efficient Cache Reuse)')
+        self.action('pin',q='Efficient-Cache Reuse')
+        self.action('clear')
+        db.init()
+        self.assertEqual(self.profile()['keywords'],[keyword])
+        self.assertEqual(self.profile()['total'],0)
+        self.assertEqual({paper['id'] for paper in self.ranked()[:2]},{study,survey})
+        self.action('prefer_surveys',value=True)
+        items=self.ranked()
+        self.assertEqual(items[0]['id'],survey)
+        self.assertIn('综述优先',items[0]['pick']['reasons'])
+        self.assertIn('匹配主动关注 · efficient cache reuse',items[0]['pick']['reasons'])
+        self.assertNotIn('综述优先',next(p for p in items if p['id']==unrelated)['pick']['reasons'])
+        self.action('unpin',q='ECR')
+        self.assertEqual(self.profile()['keywords'],[])

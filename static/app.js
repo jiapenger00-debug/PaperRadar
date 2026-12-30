@@ -216,7 +216,7 @@ function renderHeading() {
     special += `<div class="similarInfo">${icons('Bookmark')}${h(message)}</div>`;
   }
   if (state.view === 'personal') {
-    special = `<div class="strip"><span>从整个文库推荐未读论文。结合兴趣画像与收藏的内容排序。</span></div>`;
+    special = `<div class="strip"><span>从整个文库推荐未读论文，结合兴趣画像与收藏的内容排序。</span></div>`;
   }
   if (['today','personal'].includes(state.view) || state.sort === 'smart') {
     special += `<div class="strip">${button('profile','Sparkles','兴趣画像','class="outline"')}
@@ -245,6 +245,17 @@ async function showProfile(){
     <p class="secondary">${Object.entries(data.summary).map(([name,n])=>h(name)+' '+n).join(' · ')||'还没有学习记录'}</p></div>
     ${button('adjust','',data.enabled?'暂停学习':'恢复学习',`class="outline" data-opt="pause" data-paused="${data.enabled}"`)}</div>
     <p class="secondary">根据搜索词、前台阅读时间、已读标记、高亮行为和主动反馈学习。最近的行为影响更大。画像只保存在本机，不读取笔记和高亮正文。</p>
+    <h3>主动关注</h3>
+    <form id="pinInterest" class="learning">
+      <input id="interestKeyword" aria-label="研究关键词" placeholder="输入研究关键词" minlength="2" maxlength="100" required>
+      <button class="outline" type="submit">添加关注</button>
+    </form>
+    ${data.keywords.map(word=>`<div class="profileRow">
+      ${h(data.keywordLabels[word]||word)}
+      <div class="interestActions">
+        ${button('profileTerm','','搜索',`data-term="${h(word)}"`)}
+        ${button('unpinInterest','','移除',`data-term="${h(word)}"`)}
+      </div></div>`).join('')}
     <h3>关注的研究内容</h3>
     ${data.topics.length?`<div class="tags profileShare" title="研究方向在可识别信号中的相对权重">${data.topics.map(t=>`<span class="tag tag${state.info.topics.indexOf(t.name)}">${h(t.name)} · ${t.share}%</span>`).join('')}</div>`:''}
     ${data.terms.length?`<p class="secondary">条形长度表示相对关注度，右侧是主要依据。点击关键词可前往多源搜索。</p>
@@ -253,19 +264,33 @@ async function showProfile(){
     '<p class="secondary">试试搜索感兴趣的方向，阅读 PDF 或在论文上点「感兴趣」。没有信号时沿用原来的推荐偏好。</p>'}
     <label class="weight">推荐分权重上限<input type="range" id="strength" min="0" max="75" value="${data.strength}">
       <output>${data.strength}%</output></label>
+    <label class="line surveyOption"><input type="checkbox" id="preferSurveys" ${data.preferSurveys?'checked':''}> 优先显示与兴趣相关的综述</label>
     <p class="secondary">信号较少时实际权重较低。少推荐的论文会从精选和为你推荐中隐藏。暂停后沿用原推荐偏好，保留已学记录。</p>
-    <div class="learning"><h3>学习记录 · ${data.total}</h3>${data.total?button('adjust','','清空画像','class="danger" data-opt="clear"'):''}</div>
+    <div class="learning"><h3>学习记录 · ${data.total}</h3>${data.total?button('adjust','','清空学习记录','class="danger" data-opt="clear"'):''}</div>
     ${data.recent.map(row=>`<div class="profileRow"><div><small>${h(row.label)} · ${h(row.date)}
       ${row.kind==='dwell'?' · '+row.amount+' 秒':row.kind==='search'?' · '+row.amount+' 次':''}${row.muted?' · 已忽略':''}</small>
       <div>${h(row.title)}</div></div>${button('adjust','','移除',`data-opt="remove" data-record="${row.id}"`)}</div>`).join('')}
     ${data.total>data.recent.length?button('profileMore','','查看更多记录','class="outline"'):''}
-    <p class="secondary">最多保留 180 天、1000 条记录。文库 ZIP 备份含画像，清空画像不会删除书签和笔记。</p>`,'profile');
+    <p class="secondary">学习记录最多保留 180 天、1000 条。主动关注持续有效，可随时移除。文库 ZIP 备份含画像。</p>`,'profile');
   const slider=$('#strength');
   slider.oninput=()=>slider.nextElementSibling.value=slider.value+'%';
   slider.onchange=async ()=>{
     await api('interests',{action:'strength',value:+slider.value});
     await refresh(false);
     toast('已更新画像权重');
+  };
+  const surveys=$('#preferSurveys');
+  surveys.onchange=async ()=>{
+    surveys.disabled=true;
+    try {
+      await api('interests',{action:'prefer_surveys',value:surveys.checked});
+      await refresh(false);
+    } catch (error) {
+      surveys.checked=!surveys.checked;
+      throw error;
+    } finally {
+      surveys.disabled=false;
+    }
   };
 }
 async function pickSettings() {
@@ -956,6 +981,10 @@ async function act(action, el, p) {
     case 'profile': profileLimit=20; await showProfile(); break;
     case 'profileMore': profileLimit+=30; await showProfile(); break;
     case 'profileTerm': window.location.assign('/explore#'+encodeURIComponent(el.dataset.term)); break;
+    case 'unpinInterest':
+      await api('interests',{action:'unpin',q:el.dataset.term});
+      await Promise.all([showProfile(),refresh(false)]);
+      break;
     case 'feedback': {
       const value=+el.dataset.vote;
       await api('interests',{action:'vote',pid:+el.dataset.pid,value});
@@ -1192,6 +1221,16 @@ document.addEventListener('submit', async e => {
     await api('folders', {name: $('#folderName').value, id: +e.target.dataset.folderId});
     modal.close();
     await refresh();
+  } else if (e.target.id === 'pinInterest') {
+    const submit = e.submitter;
+    if (submit) submit.disabled = true;
+    try {
+      await api('interests',{action:'pin',q:$('#interestKeyword').value});
+      await Promise.all([showProfile(),refresh(false)]);
+      $('#interestKeyword').focus();
+    } finally {
+      if (submit) submit.disabled = false;
+    }
   } else if (e.target.id === 'search') {
     if (state.scope === 'online') await searchRemote();
     else {await localSearch();learnQuery();}
