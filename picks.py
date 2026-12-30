@@ -72,6 +72,65 @@ def score(p, prefs, focus, related, peak):
                      reasons=reasons, available=list(values))
 
 
+def diversify(selected, limit, personal, week, reserved):
+    """MMR on the shortlist. Protect search selections, official reports and date windows."""
+    if not any('evidence' in p['pick']['available'] for p in selected):
+        return
+    fixed = [p for p in selected if p['pick'].get('search_priority') or p['id'] in reserved]
+    if len(fixed) >= limit:
+        return
+    pool = selected[len(fixed):len(fixed)+120]
+    if len(pool)<2:
+        return
+    chosen = fixed[:]
+    peak = max(.25, max(p['pick']['match'] for p in pool))
+    terms = {p['id']:set(similarity.tokens(p['title'])) for p in pool+fixed}
+    teams = {p['id']:set(p['orgs']) | {e['team'] for e in p['evidence'] if e.get('team')}
+             for p in pool+fixed}
+    seen, repeats = set(), {}
+    for p in pool+fixed:
+        pid = p['id']
+        types = {e['kind'] for e in p['evidence']}
+        if types.intersection({'model','family'}):
+            repeats[pid] = 'board'
+        elif sum(e['kind']=='reference' for e in p['evidence'])>=2:
+            repeats[pid] = 'reference'
+        else:
+            repeats[pid] = ''
+    redundant = {p['id']:0 for p in pool}
+
+    def remember(p):
+        pid = p['id']
+        seen.add(repeats[pid])
+        for row in pool:
+            other = row['id']
+            overlap = len(terms[pid] & terms[other]) / max(1,len(terms[pid] | terms[other]))
+            duplicate = .23 * overlap + .08 * bool(teams[pid] & teams[other])
+            redundant[other] = max(redundant[other], duplicate)
+
+    for paper in fixed:
+        remember(paper)
+    while pool and len(chosen) < limit:
+        reviews = sum(bool(p['pick'].get('survey')) for p in chosen)
+
+        def priority(p):
+            pick, pid = p['pick'], p['id']
+            fraction = .58 if personal else .12
+            relevance = (1-fraction)*(pick['score'] or 0)/100 + fraction*pick['match']/peak
+            if repeats[pid] and repeats[pid] not in seen and 'evidence' in pick['available']:
+                relevance += .10
+            if pick.get('survey'):
+                relevance += .07 if reviews < 3 else -.16
+            return (personal or p['date']>=week, bool(pick.get('survey')) and reviews==0,
+                    relevance-redundant[pid])
+
+        best = max(pool,key=priority)
+        pool.remove(best)
+        chosen.append(best)
+        remember(best)
+    selected[:len(chosen)+len(pool)] = chosen + pool
+
+
 def rank(library, selected, focus, daily, personal=False, index=None):
     prefs = settings()
     today = date.today()
@@ -110,6 +169,7 @@ def rank(library, selected, focus, daily, personal=False, index=None):
                                  int(20*p['pick']['match']) if personal else 0,
                                  p['pick']['score'] if p['pick']['score'] is not None else -1,
                                  len(p['pick']['available']), p['date'], p['id']), reverse=True)
+    featured_ids = set()
     if daily:
         # First-party reports can predate indexing by days and may never have an arXiv ID.
         # Reserve at most two slots, respecting disabled signals and topic preferences.
@@ -122,4 +182,7 @@ def rank(library, selected, focus, daily, personal=False, index=None):
                 paper['pick']['reasons'].insert(0,'近期官方报告')
             featured_ids = {p['id'] for p in featured}
             selected.sort(key=lambda p: (not p['pick'].get('search_priority'),p['id'] not in featured_ids))
+    if daily or personal:
+        diversify(selected, prefs['limit'] if daily else 15, personal, week, featured_ids)
+    if daily:
         del selected[prefs['limit']:]

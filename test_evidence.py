@@ -111,3 +111,26 @@ class Evidence(LibraryTest):
         self.assertEqual(first,second)
         self.assertTrue(first[0]['evidence'])
         self.assertNotIn('evidence',db.paper(first[0]['id']))
+
+    def test_prefer_surveys_still_includes_primary_work_on_first_page(self):
+        self.post('/api/interests',{'action':'prefer_surveys','value':True})
+        self.post('/api/interests',{'action':'pin','q':'robot control'})
+        for i in range(20):
+            self.add(f'2601.{i+10200}','Robot Control: A Survey of Methods '+str(i))
+        primary=self.add('2610.10001','Robot Control with Tactile Feedback')
+        rows=self.client.get('/api/papers?view=personal').json['items']
+        self.assertTrue(rows[0]['pick']['survey'])
+        self.assertIn(primary,[r['id'] for r in rows[:5]])
+        self.assertEqual(len({r['id'] for r in rows}),15)
+        more=self.client.get('/api/papers?view=personal&offset=15').json['items']
+        self.assertEqual(len({r['id'] for r in rows+more}),21)
+
+    def test_adjacent_duplicates_yield_to_a_distinct_same_week_paper(self):
+        for i in range(10):
+            self.add(f'2612.{i+10200}','Robot manipulation by diffusion policy '+str(i),
+                     org='First Lab',votes=90,classics=[classics.EMBODIED])
+        fresh=self.add('2612.13333','Dexterous grasping with tactile robot sensors',
+                       org='Other Lab',votes=45,classics=[classics.EMBODIED])
+        rows=self.client.get('/api/papers?view=today').json['items']
+        self.assertIn(fresh,[r['id'] for r in rows[:3]])
+        self.assertEqual(len(rows),11)
