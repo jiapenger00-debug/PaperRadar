@@ -42,7 +42,7 @@ async function loadDesk(reset=false){
       p.offline?'<button data-act="link">重新关联</button>':p.arxiv||p.pdf?'<button data-act="download">下载 PDF</button>':''}
       <a href="/write/${p.id}" target="_blank">笔记</a>
       <button data-act="star">${p.saved?'★ 已收藏':'☆ 收藏'}</button>
-      <button data-act="enrich">联网补全书目</button><button data-act="summary">AI 一句话</button>
+      <button data-act="track">关注更新</button><button data-act="enrich">联网补全书目</button><button data-act="summary">AI 一句话</button>
     </div><p></p></div></article>`).join('')||'<div class="box">没有匹配的论文。试试「全部检索结果」，或导入本机 PDF。</div>';
   $('#more').innerHTML=`<button id="prev" ${!start?'disabled':''}>上一页</button>第 ${1+start/50} 页<button id="next" ${start+50>=data.total?'disabled':''}>下一页</button>`;
   $('#prev').onclick=()=>{start-=50;loadDesk()};
@@ -164,6 +164,7 @@ $('#list').onclick=async e=>{
         const r=await api('paper-summaries',{ids:[id]});
         article.querySelector('p').textContent=r.items[id]||(r.configured?'请先补全摘要或稍后重试':'请先配置模型');return;
       }
+      case 'track':await api('desk/tracking',{id});notice('已关注，可在「关注更新」查看');return;
       case 'enrich':if(!confirm('使用文献编号或标题查询 arXiv / OpenAlex，仅补全唯一匹配结果？'))return;await api('desk/enrich/'+id,{});break;
     }
     await loadDesk();
@@ -239,4 +240,78 @@ if(tab==='fulltext'){
   $('#question').onsubmit=e=>{e.preventDefault();askLibrary()};
   if($('#ask').value)askLibrary();
   $('#ask').focus();
+}
+
+function saveBlob(name,blob){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download=name;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+}
+async function showTopics(data){
+  $('#topicList').innerHTML=data.items.map((t,i)=>`<button data-idx="${i}">${h(t.name)}</button>`).join('');
+  $('#topicList').onclick=e=>{
+    const t=data.items[e.target.dataset.idx];
+    if(t)brief(t);
+  };
+}
+async function brief(t){
+  $('#topicName').value=t.name;$('#aliases').value=t.q;
+  const box=$('#report');
+  box.textContent='正在整理文库…';
+  const r=await api('desk/brief',{name:t.name});
+  if($('#topicName').value!==t.name)return;
+  box.innerHTML=`<div class="bar"><button id="saveMD">导出 Markdown</button>
+    <button id="publish" ${r.target?'':'disabled'}>发布到飞书</button>
+    <small>${h(r.target?.label||'请先在每日论文学习设置发布位置')}</small>
+    <button id="removeTopic">移除专题</button></div><div class="md box"></div>`;
+  render($('#report .md'),r.text);
+  $('#saveMD').onclick=()=>saveBlob(t.name+'.md',new Blob([r.text],{type:'text/markdown'}));
+  $('#removeTopic').onclick=async()=>{
+    if(confirm('仅移除专题，保留论文和笔记？')){
+      await showTopics(await api('desk/topics',{name:t.name,remove:true}));box.replaceChildren();
+    }
+  };
+  $('#publish').onclick=async e=>{
+    if(!confirm(`将完整预览（含笔记公开摘录）新建为飞书文档？\n${r.target.label}`))return;
+    const b=e.currentTarget;
+    b.disabled=true;
+    try{
+      const result=await api('desk/publish',{name:t.name,stamp:r.stamp});
+      b.outerHTML=`<a href="${h(result.url)}" target="_blank">查看云文档 ↗</a>`;
+    }finally{b.disabled=false}
+  };
+  box.dispatchEvent(new CustomEvent('briefready',{detail:r.ids}));
+}
+if(tab==='topics'){
+  $('#topics').hidden=false;
+  api('desk/topics').then(showTopics);
+  $('#createTopic').onsubmit=async e=>{
+    e.preventDefault();
+    const t={name:$('#topicName').value.trim(),q:$('#aliases').value.trim()};
+    await showTopics(await api('desk/topics',t));await brief(t);
+  };
+}
+async function feed(){
+  const rows=await api('desk/tracking');
+  $('#changes').innerHTML=Object.entries(rows).map(([id,r])=>`<article><div>
+    <strong>${h(r.title)}</strong><small>${h(r.state.venue)} ${r.state.version?'v'+h(r.state.version):''}</small>
+    ${Object.entries(r.state.resources).map(([u,label])=>`<a href="${h(u)}" target="_blank">${h(label)} ↗ </a>`).join(' ')}
+    <div class="bar"><button data-check="${id}">联网检查</button><button data-unfollow="${id}">取消关注</button></div>
+    ${r.events.map(x=>`<p>${h(x.time)} · ${h(x.text)}</p>`).join('')||'暂无新变化'}</div></article>`).join('')||'<div class="box">还没有关注的论文。</div>';
+}
+if(tab==='tracking'){
+  $('#tracking').hidden=false;
+  feed();
+  $('#changes').onclick=async e=>{
+    const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.check){
+      if(!confirm('使用文献编号或标题检查 arXiv、Hugging Face 和 OpenAlex？'))return;
+      b.disabled=true;
+      try{
+        const r=await api('desk/check/'+b.dataset.check,{});
+        notice(r.errors.length?'以下来源不可用或未收录 · '+r.errors.join('、'):'检查完成');
+      }finally{b.disabled=false}
+    }else if(confirm('取消关注并清除此条动态？'))await api('desk/tracking',{id:Number(b.dataset.unfollow),remove:true});
+    await feed();
+  };
 }

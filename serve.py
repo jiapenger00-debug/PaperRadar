@@ -25,6 +25,7 @@ import surveys
 import similarity
 import picks
 import knowledge
+import topics_desk
 import daily
 from preferences import preferences
 from explore import explore

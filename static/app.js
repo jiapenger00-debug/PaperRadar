@@ -916,7 +916,7 @@ function pop(el, body) {
 function menu(el, p) {
   active = p;
   pop(el, button('detail', 'NotebookPen', '详情与笔记') +
-    feedback(p) + button('profile','Sparkles','兴趣画像') +
+    button('followPaper','Bookmark','关注更新') + feedback(p) + button('profile','Sparkles','兴趣画像') +
     button('assign', 'FolderPlus', '添加到分类') +
     button('read', 'BookOpenCheck', p.read ? '标为未读' : '标为已读') +
     (p.filename ? `<a href="/api/papers/${p.id}/pdf?save" download>${icons('FileDown')}另存为 PDF</a>` +
@@ -1170,6 +1170,7 @@ async function act(action, el, p) {
     case 'detail': detail(p); break;
     case 'more': menu(el, p); break;
     case 'download': await download(p); break;
+    case 'followPaper':await api('desk/tracking',{id:p.id});toast('已关注 · 我的文库 → 文库工具 → 关注更新');break;
     case 'reveal': await api('desk/reveal/'+p.id,{});break;
     case 'removePdf':
       active = p;

@@ -6,7 +6,7 @@
 {% endblock %}
 {% block header %}<h1>文库工具</h1><a href="/">论文发现</a>{% endblock %}
 {% block body %}
-<nav id="routes"><a href="/desk">整理文献</a><a href="/desk?tab=fulltext">全文检索与问答</a></nav>
+<nav id="routes"><a href="/desk">整理文献</a><a href="/desk?tab=fulltext">全文检索与问答</a><a href="/desk?tab=topics">研究专题</a><a href="/desk?tab=tracking">关注更新</a></nav>
 <main class="desk">
 <section id="desk">
 <form class="bar" id="searchDesk">
@@ -41,5 +41,10 @@
 <label><input type="checkbox" id="personal"> 包含私人笔记和高亮</label></div>
 <div id="evidence">首次检索会在本机按页索引已下载的 PDF，后续只更新有变化的文件。</div>
 </section>
+<section id="topics" hidden>
+<form class="bar" id="createTopic"><input required maxlength="80" id="topicName" placeholder="专题名称"><input id="aliases" required class="wide" maxlength="300" placeholder="匹配词或机构，多组用 | 分隔"><button class="primary">保存专题</button></form>
+<div id="topicList" class="bar"></div><div id="report">按当前文库自动整理综述、技术时间线、榜单与笔记。点击已有专题重新生成。</div>
+</section>
+<section id="tracking" hidden><p>在整理文献中点「关注更新」。这里比较关注后入库的版本、代码、模型、出版信息及相关工作。作者和团队匹配仅供参考。</p><div id="changes"></div></section>
 </main>
 {% endblock %}
