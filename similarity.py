@@ -1,6 +1,10 @@
 """Local TF-IDF recommendations from titles and abstracts."""
 from collections import Counter
-from functools import lru_cache
+from functools import lru_cache, wraps
+import hashlib
+import json
+import zlib
+from aslite import db
 from math import log, sqrt
 import re
 
@@ -34,7 +38,36 @@ def features(title, summary):
     return counts
 
 
+def local_vectors(fn):
+    """One disposable cache per transformation. Rebuild if any input changes."""
+    @wraps(fn)
+    def cached(records,*args):
+        if len(records)<500:
+            return fn(records,*args)
+        key=hashlib.sha256(b'v1')
+        for row in (*args,*records):
+            key.update(repr(row).encode('utf8'))
+        path=db.DATA/(fn.__name__+'.vectors')
+        try:
+            with path.open('rb') as f:
+                if f.read(32)==key.digest():
+                    values=json.loads(zlib.decompress(f.read()))
+                    return {int(pid):tuple(v) if fn.__name__=='scores' else v for pid,v in values.items()}
+        except (OSError,ValueError,zlib.error,AttributeError,TypeError):
+            pass
+        data=fn(records,*args)
+        try:
+            with db.open_atomic(path) as f:
+                f.write(key.digest())
+                f.write(zlib.compress(json.dumps(data,separators=(',',':')).encode(),1))
+        except OSError:
+            pass
+        return data
+    return cached
+
+
 @lru_cache(maxsize=1)
+@local_vectors
 def scores(records):
     """Cache only the final scores. A change to text or bookmarks invalidates the key."""
     if not any(saved for _, _, _, saved in records):

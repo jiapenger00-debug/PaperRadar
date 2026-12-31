@@ -1,6 +1,7 @@
 """Explainable local ranking. Weights are relative to the evidence available."""
 from datetime import date, timedelta
 import json
+from functools import lru_cache
 from math import log1p, sqrt
 
 from aslite import db
@@ -33,6 +34,13 @@ def settings(data=None):
     return result
 
 
+@lru_cache(maxsize=16384)
+def topic_hits(topics,title,summary):
+    titles = {word.casefold() for t in topics for word in PATTERNS[t].findall(title)}
+    hits = titles | {word.casefold() for t in topics for word in PATTERNS[t].findall(summary)}
+    return bool(titles),hits
+
+
 def score(p, prefs, focus, related, peak):
     values, reasons = {}, []
     weights = prefs['weights']
@@ -45,8 +53,7 @@ def score(p, prefs, focus, related, peak):
 
     topics = [t for t in p['topics'] if t in prefs['topics']]
     # A feed category alone is weaker evidence than specific title and abstract matches.
-    title_hits = {word.casefold() for t in topics for word in PATTERNS[t].findall(p['title'])}
-    hits = title_hits | {word.casefold() for t in topics for word in PATTERNS[t].findall(p['summary'])}
+    title_hits,hits = topic_hits(tuple(topics),p['title'],p['summary'])
     strength = (.48 + .22 * bool(title_hits) + .04 * min(5,len(hits)) +
                 .06 * min(1,len(topics)-1)) if topics else 0
     detail = ' · ' + ', '.join(sorted(hits)[:3]) if hits else ''

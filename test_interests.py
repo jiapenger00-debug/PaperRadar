@@ -143,3 +143,17 @@ class InterestTest(LibraryTest):
         self.assertNotIn('综述优先',next(p for p in items if p['id']==unrelated)['pick']['reasons'])
         self.action('unpin',q='ECR')
         self.assertEqual(self.profile()['keywords'],[])
+
+class DerivedIndexTest(LibraryTest):
+    def test_disk_reuse_and_invalidation(self):
+        import similarity
+        data=tuple((i,'robot learning','motion policy '+str(i),i==1) for i in range(501))
+        first=similarity.scores(data)
+        similarity.scores.cache_clear()
+        with patch('similarity.features',side_effect=AssertionError('cache not used')):
+            self.assertEqual(first,similarity.scores(data))
+        similarity.scores.cache_clear()
+        (db.DATA/'scores.vectors').write_bytes(b'damaged')
+        self.assertEqual(first,similarity.scores(data))
+        changed=data[:-1]+((500,'new title','different',True),)
+        self.assertNotIn(500,similarity.scores(changed))

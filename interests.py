@@ -12,7 +12,7 @@ from flask import Blueprint, abort, jsonify, request
 from aslite import db
 from discovery import PATTERNS
 from search_sources import expand
-from similarity import features, tokens
+from similarity import features, tokens, local_vectors
 
 interests = Blueprint('interests',__name__)
 DAY = 86400
@@ -109,6 +109,7 @@ def normalize(mapping):
 
 
 @lru_cache(maxsize=1)
+@local_vectors
 def corpus(records,aliases=()):
     """Bound the cached vectors and reuse them across profile updates and pagination."""
     docs={}
