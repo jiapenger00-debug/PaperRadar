@@ -26,6 +26,7 @@ import similarity
 import picks
 import knowledge
 import topics_desk
+from exchange import exchange
 import daily
 from preferences import preferences
 from explore import explore
@@ -48,6 +49,7 @@ app.register_blueprint(interests.interests)
 app.config.update(MAX_CONTENT_LENGTH=128 * 1024, TRUSTED_HOSTS=['localhost', '127.0.0.1'])
 db.init()
 app.register_blueprint(desk)
+app.register_blueprint(exchange)
 
 
 @app.before_request

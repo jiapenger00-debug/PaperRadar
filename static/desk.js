@@ -315,3 +315,41 @@ if(tab==='tracking'){
     await feed();
   };
 }
+
+async function exportPapers(ids,kind){
+  if(kind==='zip'){
+    if(!confirm('导出已有 PDF、书目及完整笔记（包含私密部分和高亮），仅供个人使用。继续？'))return;
+    const r=await fetch('/api/desk/export',{method:'POST',headers:{'X-Radar':'1','Content-Type':'application/json'},body:JSON.stringify({ids,kind})});
+    if(!r.ok)throw Error((await r.json()).error);
+    saveBlob('PaperRadar.zip',await r.blob());
+  }else{
+    const {text}=await api('desk/export',{ids,kind});
+    if(kind==='txt'){
+      try{await navigator.clipboard.writeText(text);notice('引用已复制')}
+      catch{show('复制引用',`<textarea rows="10" readonly>${h(text)}</textarea>`)}
+    }else saveBlob('PaperRadar.'+kind,new Blob([text],{type:'text/plain;charset=utf-8'}));
+  }
+}
+$('#exchange').onclick=()=>{
+  show('书目互通',`<label>导入 UTF-8 的 BibTeX / RIS（最多 2000 篇）<input type="file" accept=".ris,.bib" id="citations"></label>
+    <button id="zotero">从本机 Zotero 读取书目</button>
+    <small>在 Zotero 高级设置中允许本机应用通信。读取前 2000 条顶层记录，只导入书目信息。反向导入可使用下方文件。</small>
+    <strong>已选 ${chosen.size} 篇</strong>
+    <div class="bar"><button data-format="txt">复制引用</button><button data-format="bib">BibTeX</button><button data-format="ris">RIS</button><button data-format="zip">打包原文与笔记</button></div>`);
+  async function finish(data){
+    panel.close();notice('已归入「导入书目」 · '+data.count+' 篇');
+    $('#mode').value='library';$('#folder').value=$('#keyword').value='';
+    await loadDesk(true);
+    $('#folder').value=[...$('#folder').options].find(o=>o.text==='导入书目')?.value||'';
+    await loadDesk(true);
+  }
+  $('#citations').onchange=async e=>finish(await upload('desk/bibliography',e.target.files[0]));
+  $('#zotero').onclick=async()=>finish(await api('desk/zotero',{}));
+  panel.querySelectorAll('[data-format]').forEach(b=>b.onclick=async()=>exportPapers(selected(),b.dataset.format));
+};
+$('#report').addEventListener('briefready',e=>{
+  const b=document.createElement('button');
+  b.textContent='打包专题文献';b.disabled=!e.detail.length;
+  b.onclick=()=>exportPapers(e.detail,'zip');
+  $('#report .bar').append(b);
+});
