@@ -27,6 +27,7 @@ import picks
 import knowledge
 import topics_desk
 from exchange import exchange
+from migration import migration
 import daily
 from preferences import preferences
 from explore import explore
@@ -50,6 +51,7 @@ app.config.update(MAX_CONTENT_LENGTH=128 * 1024, TRUSTED_HOSTS=['localhost', '12
 db.init()
 app.register_blueprint(desk)
 app.register_blueprint(exchange)
+app.register_blueprint(migration)
 
 
 @app.before_request

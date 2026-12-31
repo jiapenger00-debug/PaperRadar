@@ -78,3 +78,24 @@ class FilesTest(LibraryTest):
         self.assertEqual(self.post(f'/api/desk/history/{hid}',{}).status_code,200)
         self.assertTrue(db.paper(pid)['filename'])
         self.assertEqual(self.client.get('/desk').status_code,200)
+
+    def test_restore(self):
+        from test_figures import write_pdf
+        write_pdf(db.PDF/'test.pdf',['abc'])
+        with db.database() as c:
+            c.execute("UPDATE papers SET filename='test.pdf',note='before' WHERE id=?",(self.pid,))
+        def restore(raw):
+            return self.client.post('/api/preferences/restore',headers={'X-Radar':'1'},
+                data={'file':(BytesIO(raw),'file.zip')})
+        with self.post(self.backup,{}) as r:
+            raw=r.data
+        self.post(self.path,{'note':'after','previous_note':'before'})
+        result=restore(raw)
+        self.assertEqual(result.status_code,200,result.json)
+        self.assertEqual(result.json['count'],1)
+        self.assertEqual(db.paper(self.pid)['note'],'after')
+        corrupt=BytesIO()
+        with ZipFile(corrupt,'w') as z:
+            z.writestr('../danger','bad')
+        self.assertEqual(restore(corrupt.getvalue()).status_code,400)
+        self.assertEqual(restore(b'bad').status_code,400)

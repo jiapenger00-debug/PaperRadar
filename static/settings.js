@@ -248,10 +248,25 @@ function summary() {
   $('#fields').innerHTML=rows.map(([name,label,text])=>`<div class="summaryRow">${icon(name)}<strong>${label}</strong><small>${h(text)}</small></div>`).join('');
 }
 function dataPanel() {
-  $('#fields').innerHTML=`<div><strong>下载文库备份</strong><small>包含全部个人笔记及私密部分。不包含 .env 或 Windows 凭据。恢复时请先退出应用，再将解压的内容放进空的 data 文件夹。备份中的定时精读已关闭。</small></div>
-    <div>${button('backup','下载 ZIP 备份')}</div>
+  $('#fields').innerHTML=`<div><strong>下载文库备份</strong><small>包含全部个人笔记及私密部分。不包含 .env 或 Windows 凭据。请仅恢复自己导出的备份。恢复时创建独立副本，保留原文库。备份中的定时精读已关闭。</small></div>
+    <div>${button('backup','下载 ZIP 备份')} ${button('restore','恢复独立副本')}</div>
+    <input id="restoreFile" type="file" accept=".zip" hidden><output id="restoreResult"></output>
     <div class="hint">PaperRadar v${h(general.version)}　${outside('https://github.com/jiapenger00-debug/PaperRadar/releases/latest','查看最新版')}</div>
     <small>升级时退出托盘中的程序，在原目录替换 EXE。请保留 data 文件夹和本机 .env。</small>`;
+  $('#restore').onclick=()=>$('#restoreFile').click();
+  $('#restoreFile').onchange=async e=>{
+    const file=e.target.files[0];e.target.value='';
+    if(!file||!confirm('只恢复自己生成的可信备份。将校验并新建独立副本，自动同步与推送将关闭。'))return;
+    const body=new FormData();body.append('file',file);
+    $('#restore').disabled=true;
+    const output=$('#restoreResult');
+    output.textContent='正在校验备份…';
+    try{
+      const r=await fetch('/api/preferences/restore',{method:'POST',headers:{'X-Radar':'1'},body});
+      const d=await r.json();
+      output.textContent=r.ok?'已恢复 '+d.count+' 份 PDF 到 '+d.folder+'。'+(d.desktop?'请退出当前托盘程序，再打开副本中的 PaperRadar.exe。':'请将 RADAR_DATA 指向副本的 data 目录后启动。'):d.error;
+    }finally{$('#restore').disabled=false}
+  };
   $('#backup').onclick=async e=>{
     const b=e.currentTarget;b.disabled=true;b.textContent='正在打包…';
     try {
