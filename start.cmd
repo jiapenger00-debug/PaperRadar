@@ -5,7 +5,7 @@ if not exist ".venv\Scripts\python.exe" (
     python -m venv .venv
     if errorlevel 1 goto failed
 )
-".venv\Scripts\python.exe" -c "import flask, bs4, feedparser, requests, playwright, dotenv, httpx, pypdf, pypdfium2, PIL, win32cred" 2>nul
+".venv\Scripts\python.exe" -c "import flask, bs4, feedparser, requests, playwright, dotenv, httpx, pypdf, pypdfium2, PIL, win32cred, bibtexparser, rispy" 2>nul
 if errorlevel 1 (
     ".venv\Scripts\python.exe" -m pip install -i https://pypi.org/simple -r requirements.txt
     if errorlevel 1 goto failed

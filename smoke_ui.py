@@ -317,6 +317,8 @@ def run(folder):
         page.click('#appearance')
         page.click('[data-preference=dark]')
         expect(page.locator('html')).to_have_attribute('data-theme','dark')
+        with db.database() as conn:
+            conn.execute("UPDATE papers SET filename='1234.1234.pdf' WHERE id=3")
         page.click('#run')
         page.click('[data-review]')
         expect(page.locator('#reviewText')).to_contain_text('离线示例')

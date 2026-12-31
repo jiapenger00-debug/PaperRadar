@@ -21,7 +21,7 @@ def check_archive(exe):
     assert not any(name.startswith('data/') or Path(name).name=='.env'
                    or name.endswith(('.sqlite3','.pdf')) for name in entries)
     required = {'templates/index.html','static/app.js','paperRadar.ico'.lower(),'glossary.txt',
-                'static/research.js','static/research.css',
+                'static/research.js','static/research.css','templates/desk.html','static/desk.js','static/desk.css',
                 'topics.json','institutions.json','playwright/driver/node.exe',
                 'playwright/driver/package/cli.js','pypdfium2_raw/pdfium.dll'}
     assert not required-entries, required-entries
@@ -119,10 +119,17 @@ def run(folder, original=Path(__file__).resolve().with_name('PaperRadar.exe')):
         research=session.get(url+'/api/papers?view=research',timeout=5).json()['research']
         assert not research['boards'] and not research['reviews']
         assert session.get(url+'/api/picks',timeout=5).json()['weights']['evidence']==15
-        for route in ('/','/daily','/lab','/settings','/explore',f'/reader/{pid}',f'/write/{pid}'):
+        for route in ('/','/desk','/daily','/lab','/settings','/explore',f'/reader/{pid}',f'/write/{pid}'):
             page = session.get(url+route,timeout=5)
             page.raise_for_status()
             assert '<meta name="darkreader-lock">' in page.text, route
+        desk=url+'/api/desk'
+        assert session.get(desk+'?mode=download',timeout=5).json()['total']==1
+        assert session.post(desk+'/knowledge',json={'q':'architecture'},timeout=10).json()['hits']['S1']['page']==1
+        for kind in ('ris','bib'):
+            assert 'Offline test' in session.post(desk+'/export',json={'ids':[pid],'kind':kind}).json()['text']
+        session.post(desk+'/topics',json={'q':'offline','name':'Offline'}).raise_for_status()
+        assert session.post(desk+'/brief',json={'name':'Offline'}).json()['ids']==[pid]
         assert 'color-scheme: only light' in session.get(url+'/static/theme.css',timeout=5).text
         assert not session.get(url+'/api/daily').json()['ready']
         assert session.get(url+'/api/preferences').json()['welcome']

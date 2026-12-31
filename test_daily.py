@@ -22,7 +22,12 @@ class DailyTest(LibraryTest):
         super().setUp()
         self.today = date.today().isoformat()
         self.pid, = db.store([item('Robotic control','https://test.org/main',self.today,'论文',arxiv='1234.5678')])
-        write_pdf(db.PDF/'1234.5678.pdf',['Figure 1: Model architecture and vision encoder.'])
+        source = db.DATA/'test-source.pdf'
+        write_pdf(source,['Figure 1: Model architecture and vision encoder.'])
+        # Simulate the HTTP body. An unregistered same-name file must never become AI input.
+        network = patch('serve.fetch')
+        network.start().return_value.__enter__.return_value.iter_content.return_value=[source.read_bytes()]
+        self.addCleanup(network.stop)
         self.docs = Docs()
         def immediate(jobs,automatic=None):
             daily.worker(self.client.application,jobs,automatic)

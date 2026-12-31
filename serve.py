@@ -454,24 +454,29 @@ def ensure_pdf(pid, upgrade=False):
         path = target(p, version)
         if path.exists():
             abort(409,'文件已存在')
-        if not path.exists():
-            with db.open_atomic(path, 'w+b') as out:
-                if aid:
-                    with fetch('https://arxiv.org/pdf/' + aid + suffix, stream=True, timeout=(10, 60)) as response:
-                        for block in response.iter_content(65536):
-                            out.write(block)
-                elif p['pdf'] in benchmarks.REPORT_URLS:
-                    benchmarks.write_report(p['pdf'], out)
-                else:
-                    from pi_research import write_pdf
-                    write_pdf(p['pdf'], out)
-                size = out.tell()
+        with db.open_atomic(path, 'w+b') as out:
+            if aid:
+                with fetch('https://arxiv.org/pdf/' + aid + suffix, stream=True, timeout=(10, 60)) as response:
+                    for block in response.iter_content(65536):
+                        out.write(block)
+            elif p['pdf'] in benchmarks.REPORT_URLS:
+                benchmarks.write_report(p['pdf'], out)
+            else:
+                from pi_research import write_pdf
+                write_pdf(p['pdf'], out)
+            size = out.tell()
+            out.seek(0)
+            if not out.read(5).startswith(b'%PDF-'):
+                abort(502, '来源未返回 PDF，请稍后重试')
+            out.seek(max(0, size - 2048))
+            if b'%%EOF' not in out.read():
+                abort(502, 'PDF 下载不完整，请重试')
+            try:
                 out.seek(0)
-                if not out.read(5).startswith(b'%PDF-'):
-                    abort(502, '来源未返回 PDF，请稍后重试')
-                out.seek(max(0, size - 2048))
-                if b'%%EOF' not in out.read():
-                    abort(502, 'PDF 下载不完整，请重试')
+                if not len(PdfReader(out).pages):
+                    raise ValueError
+            except Exception:
+                abort(502,'PDF 结构不完整，未保存')
         with path.open('rb') as src:
             digest = file_digest(src)
         store_pdf(pid,path,version,digest)

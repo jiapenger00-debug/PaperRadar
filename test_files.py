@@ -40,7 +40,10 @@ class FilesTest(LibraryTest):
     def test_version(self, fetch):
         for v in (1,2):
             db.store([dict(self.doc,version=v)])
-            fetch.return_value.__enter__.return_value.iter_content.return_value=[b'%PDF-test'+bytes([v])+b'%%EOF']
+            from test_figures import write_pdf
+            f=BytesIO()
+            write_pdf(f,[str(v)])
+            fetch.return_value.__enter__.return_value.iter_content.return_value=[f.getvalue()]
             if v==2:
                 self.assertTrue(db.paper(self.pid)['update_pdf'])
             result=self.post(self.path+'/download',dict(upgrade=True))

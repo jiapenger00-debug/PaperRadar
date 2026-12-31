@@ -278,7 +278,10 @@ class BoardCache(LibraryTest):
         self.assertEqual(p['kind'],'技术报告')
         self.assertEqual(p['links'][p['pdf']],'官方 PDF')
         with patch('benchmarks.fetch') as get:
-            get.return_value.__enter__.return_value.iter_content.return_value=[b'%PDF-test',b'%%EOF']
+            from test_figures import write_pdf
+            pdf=BytesIO()
+            write_pdf(pdf,['official report'])
+            get.return_value.__enter__.return_value.iter_content.return_value=[pdf.getvalue()]
             get.return_value.__enter__.return_value.status_code=200
             self.assertEqual(self.post(f'/api/papers/{pid}/download',{}).status_code,200)
             self.assertFalse(get.call_args.kwargs['allow_redirects'])
