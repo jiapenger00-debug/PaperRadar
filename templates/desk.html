@@ -6,7 +6,7 @@
 {% endblock %}
 {% block header %}<h1>文库工具</h1><a href="/">论文发现</a>{% endblock %}
 {% block body %}
-<nav id="routes"><a href="/desk">整理文献</a></nav>
+<nav id="routes"><a href="/desk">整理文献</a><a href="/desk?tab=fulltext">全文检索与问答</a></nav>
 <main class="desk">
 <section id="desk">
 <form class="bar" id="searchDesk">
@@ -33,6 +33,13 @@
 <aside id="queue" hidden></aside>
 <div id="list" aria-live="polite"></div>
 <div class="bar" id="more"></div>
+</section>
+<section id="fulltext" hidden>
+<form class="bar" id="question"><input type="search" id="ask" required maxlength="500" placeholder="搜索原文关键词或提问，例如 action chunking 如何影响控制频率？">
+<button class="primary">本地检索</button></form>
+<div class="bar"><label><input type="checkbox" id="starred"> 仅收藏</label>
+<label><input type="checkbox" id="personal"> 包含私人笔记和高亮</label></div>
+<div id="evidence">首次检索会在本机按页索引已下载的 PDF，后续只更新有变化的文件。</div>
 </section>
 </main>
 {% endblock %}

@@ -24,6 +24,7 @@ import benchmarks
 import surveys
 import similarity
 import picks
+import knowledge
 import daily
 from preferences import preferences
 from explore import explore

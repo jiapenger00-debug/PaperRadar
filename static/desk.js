@@ -204,3 +204,39 @@ if(tab==='desk'){
   loadDesk();rules();
 }
 
+
+function cite(s){
+  return typeof s.page==='number'?`<a href="/reader/${s.id}#page=${s.page}" target="_blank">第 ${s.page} 页 ↗</a>`:`<a href="/write/${s.id}" target="_blank">笔记 ↗</a>`;
+}
+let questionSequence=0;
+async function askLibrary(confirm){
+  const seq=++questionSequence;
+  const q=$('#ask').value,box=$('#evidence');
+  box.textContent=confirm?'正在根据证据回答…':'正在更新索引并检索…';
+  try{
+    const {hits,answer,stamp,warnings,total}=await api('desk/knowledge',{q,confirm,notes:$('#personal').checked,saved:$('#starred').checked});
+    if(seq!==questionSequence)return;
+    const count=Object.keys(hits).length;
+    box.innerHTML=`<p>索引 ${total} 份 PDF · ${count?'相关片段 '+count+' 条':'无匹配，试试原文关键词'}</p>`+
+      warnings.map(w=>`<small>${h(w)}</small>`).join('<br>')+
+      (answer?`<div class="box"><h2>${h(answer.model)} · 回答</h2>`+Object.entries(answer.result).map(([key,v])=>
+        `<h3>${h(key)}</h3><p>${h(v.text)}</p><blockquote>${h(v.quote)}<br>${h(v.source)} · ${h(hits[v.source].title)} ${cite(hits[v.source])}</blockquote>`).join('')+'</div>':
+        count?`<div class="box"><button id="send" class="primary">用以下证据回答</button> 仅在点击后向已配置的模型发送问题、术语表、以下标题和片段（含勾选的笔记）。</div>`:'')+
+      Object.entries(hits).map(([key,s])=>`<article><div><strong>${key} · ${h(s.title)}</strong> ${cite(s)}<p>${h(s.text)}</p>
+        <button data-translate="${key}">发送此段给模型翻译</button><p></p></div></article>`).join('');
+    if($('#send'))$('#send').onclick=()=>askLibrary(stamp);
+    box.querySelectorAll('[data-translate]').forEach(b=>b.onclick=async()=>{
+      const s=hits[b.dataset.translate];
+      b.disabled=true;
+      try{b.nextElementSibling.textContent=(await api('papers/'+s.id+'/translation',{passage:s.text})).summary}
+      finally{b.disabled=false}
+    });
+  }catch(e){if(seq===questionSequence)box.textContent=e.message}
+}
+if(tab==='fulltext'){
+  $('#fulltext').hidden=false;
+  $('#ask').value=params.get('q')||'';
+  $('#question').onsubmit=e=>{e.preventDefault();askLibrary()};
+  if($('#ask').value)askLibrary();
+  $('#ask').focus();
+}
