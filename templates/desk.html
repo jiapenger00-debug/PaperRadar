@@ -1,0 +1,38 @@
+{% extends "workspace.html" %}
+{% block title %}文库工具{% endblock %}
+{% block scripts %}
+<link rel="stylesheet" href="/static/desk.css">
+<script defer src="/static/desk.js"></script>
+{% endblock %}
+{% block header %}<h1>文库工具</h1><a href="/">论文发现</a>{% endblock %}
+{% block body %}
+<nav id="routes"><a href="/desk">整理文献</a></nav>
+<main class="desk">
+<section id="desk">
+<form class="bar" id="searchDesk">
+  <input id="keyword" type="search" placeholder="搜索标题、作者、机构或主题" maxlength="200">
+  <select id="mode" aria-label="智能筛选">
+    <option value="library">我的文库</option><option value="all">全部检索结果</option>
+    <option value="saved">我的收藏</option><option value="picked">搜索后选阅</option>
+    <option value="download">已下载</option><option value="reading">正在阅读</option>
+    <option value="unread">未读</option><option value="stale">下载七天未读</option>
+    <option value="notes">有笔记或高亮</option><option value="pending">笔记未绑定飞书</option>
+    <option value="updates">有新版或版本未知</option><option value="offline">文件离线</option>
+  </select>
+  <select id="folder" aria-label="分类"><option value="">全部分类</option></select>
+  <button class="primary">检索</button>
+</form>
+<div class="bar" id="rules"><button id="saveRule">＋ 保存为智能文件夹</button><span id="savedRules"></span></div>
+<div class="bar actions">
+  <label><input type="checkbox" id="all"> 本页</label>
+  <button id="enqueue">下载所选</button><button id="assign">分类</button>
+  <button id="bring">导入 PDF</button><button id="config">归档规则</button>
+  <button id="bin">回收站与历史</button>
+  <small id="count"></small>
+</div>
+<aside id="queue" hidden></aside>
+<div id="list" aria-live="polite"></div>
+<div class="bar" id="more"></div>
+</section>
+</main>
+{% endblock %}

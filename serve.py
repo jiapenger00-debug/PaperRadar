@@ -1,6 +1,6 @@
 """PaperRadar — a single-user localhost library, based on arxiv-sanity-lite."""
 import argparse
-import hashlib
+from library import desk, locks as download_locks, archive_current, store_pdf, file_digest, target
 from pypdf import PdfReader
 from datetime import date, datetime, timedelta
 import json
@@ -45,13 +45,16 @@ app.register_blueprint(summaries)
 app.register_blueprint(interests.interests)
 app.config.update(MAX_CONTENT_LENGTH=128 * 1024, TRUSTED_HOSTS=['localhost', '127.0.0.1'])
 db.init()
-download_locks = [threading.Lock() for _ in range(32)]
+app.register_blueprint(desk)
 
 
 @app.before_request
 def local_only():
     if request.method != 'GET' and request.method != 'HEAD':
-        if not request.is_json or request.headers.get('X-Radar') != '1':
+        upload = request.endpoint in ('desk.upload','migration.restore','exchange.bibliography') and request.mimetype=='multipart/form-data'
+        if upload:
+            request.max_content_length = (4096 if request.endpoint=='migration.restore' else 128)*1024**2
+        if (not upload and not request.is_json) or request.headers.get('X-Radar') != '1':
             abort(403, '请从本地应用操作')
 
 
@@ -416,19 +419,6 @@ def download(pid):
     return jsonify({k:p.get(k) for k in ('filename','file_path','pdf_version','update_pdf','offline')})
 
 
-def file_digest(src):
-    hasher = hashlib.sha256()
-    for block in iter(lambda: src.read(1024*1024), b''):
-        hasher.update(block)
-    return hasher.hexdigest()
-
-
-def archive_current(conn, pid, trash):
-    conn.execute("""INSERT INTO pdf_history(paper,filename,pdf_dir,version,downloaded,digest,trash)
-                    SELECT id,filename,pdf_dir,pdf_version,downloaded,digest,?
-                    FROM papers WHERE id=? AND filename!=''""", (trash,pid))
-
-
 def ensure_pdf(pid, upgrade=False):
     with download_locks[pid % len(download_locks)]:
         p = get_paper(pid)
@@ -455,7 +445,10 @@ def ensure_pdf(pid, upgrade=False):
             except Exception:
                 abort(409, '同名文件无效，已保留原文件，请更名或移走后重试')
             abort(409, '已有同名文件，请从文库导入确认归属或更名后重试')
-        else:
+        path = target(p, version)
+        if path.exists():
+            abort(409,'文件已存在')
+        if not path.exists():
             with db.open_atomic(path, 'w+b') as out:
                 if aid:
                     with fetch('https://arxiv.org/pdf/' + aid + suffix, stream=True, timeout=(10, 60)) as response:
@@ -475,12 +468,8 @@ def ensure_pdf(pid, upgrade=False):
                     abort(502, 'PDF 下载不完整，请重试')
         with path.open('rb') as src:
             digest = file_digest(src)
-        with db.database() as conn:
-            archive_current(conn, pid, False)
-            conn.execute('UPDATE papers SET filename=?,downloaded=?,pdf_dir=?,pdf_version=?,digest=? WHERE id=?',
-                         (filename, datetime.now().isoformat(timespec='seconds'),
-                          str(folder) if folder!=db.PDF else '', version, digest, pid))
-    return filename
+        store_pdf(pid,path,version,digest)
+        return path.name
 
 
 app.extensions['ensure_pdf'] = ensure_pdf
@@ -505,11 +494,8 @@ def remove_file(pid):
         p = get_paper(pid)
         if p['filename']:
             with db.database() as conn:
-                conn.execute("UPDATE papers SET filename='', downloaded='' WHERE id=?", (pid,))
-                try:
-                    db.pdf_path(p).unlink(missing_ok=True)
-                except PermissionError:
-                    abort(409, '文件正在使用中，关闭 PDF 后重试')
+                archive_current(conn,pid,True)
+                conn.execute("UPDATE papers SET filename='', downloaded='',digest='',pdf_version=0 WHERE id=?", (pid,))
     return jsonify(ok=True)
 
 

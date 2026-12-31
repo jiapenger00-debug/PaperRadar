@@ -155,6 +155,9 @@ function renderHeading() {
   $('#title').textContent = title;
   document.title = title + ' · PaperRadar';
   $('#extra').innerHTML = folder ? iconButton('editFolder', 'Ellipsis', '管理分类') : '';
+  if (['library','downloads','saved','folder'].includes(state.view)) {
+    $('#extra').insertAdjacentHTML('beforeend','<a class="outline" href="/desk" target="_blank" rel="noopener">文库工具</a>');
+  }
   $('#scope').innerHTML = (state.scope === 'online' ? 'arXiv' : '本地') + icons('ChevronDown');
   $('#query').placeholder = state.scope === 'online' ? '输入英文关键词或 arXiv ID，回车联网检索' : '搜索标题、作者、关键词或 arXiv ID';
   if (state.view === 'notes' && state.scope === 'local') $('#query').placeholder = '搜索论文标题、笔记、原文、译文或批注';
@@ -360,7 +363,7 @@ function actions(p) {
   return `<div class="actions">
     <button type="button" class="icon favorite-star" data-action="save" aria-label="收藏"
       aria-pressed="${Boolean(p.saved)}" title="${saved}"><span aria-hidden="true">${p.saved ? '★' : '☆'}</span></button>
-    ${p.arxiv || p.pdf ? iconButton(isBusy ? 'wait' : p.filename ? 'open' : 'download',
+    ${p.arxiv || p.pdf || p.filename ? iconButton(isBusy ? 'wait' : p.filename ? 'open' : 'download',
       isBusy ? 'LoaderCircle' : p.filename ? 'BookOpen' : 'Download', isBusy ? '正在下载' : file,
       isBusy ? 'busy' : p.filename ? 'hasfile' : '') : ''}
     ${iconButton('more', 'Ellipsis', '更多操作')}</div>`;
@@ -917,7 +920,7 @@ function menu(el, p) {
     button('assign', 'FolderPlus', '添加到分类') +
     button('read', 'BookOpenCheck', p.read ? '标为未读' : '标为已读') +
     (p.filename ? `<a href="/api/papers/${p.id}/pdf?save" download>${icons('FileDown')}另存为 PDF</a>` +
-      button('removePdf', 'Trash2', '移除本地 PDF') : '') +
+      button('reveal', 'FolderPlus', '打开所在文件夹') + button('removePdf', 'Trash2', '移除本地 PDF') : '') +
     button('link', 'ExternalLink', '查看原文'));
 }
 
@@ -1130,8 +1133,10 @@ async function act(action, el, p) {
       break;
     }
     case 'scope':
-      pop(el, button('local', 'Search', '本地检索') + button('exploreQuery','Globe','多源搜索') + button('online', 'Globe', 'arXiv 联网'));
+      pop(el, button('local', 'Search', '本地检索') + button('exploreQuery','Globe','多源搜索') + button('online', 'Globe', 'arXiv 联网') + button('fulltext','Search','全文检索与问答') + button('desk','FolderPlus','批量整理与专题'));
       break;
+    case 'fulltext':
+    case 'desk': window.open('/desk?tab='+action+'&q='+encodeURIComponent($('#query').value),'_blank','noopener');break;
     case 'online':
     case 'local':
       state.scope = action;
@@ -1165,16 +1170,17 @@ async function act(action, el, p) {
     case 'detail': detail(p); break;
     case 'more': menu(el, p); break;
     case 'download': await download(p); break;
+    case 'reveal': await api('desk/reveal/'+p.id,{});break;
     case 'removePdf':
       active = p;
-      dialog('移除本地 PDF', `<p>确认移除 ${h(p.filename)}？阅读笔记、收藏和分类仍会保留。</p>
+      dialog('移除本地 PDF', `<p>移入文库回收站 ${h(p.filename)}？阅读笔记、收藏和分类仍会保留。</p>
         <div class="dialogfoot">${button('close', '', '取消')}${button('confirmPdf', 'Trash2', '确认移除', 'class="danger"')}</div>`, 'removePdf');
       break;
     case 'confirmPdf':
       await api('papers/' + p.id + '/remove-file', {});
       modal.close();
       await refresh();
-      toast('已移除本地 PDF');
+      toast('已移入文库工具 → 回收站，磁盘原件保留');
       break;
     case 'open': window.open('/reader/' + p.id, '_blank', 'noopener'); break;
     case 'link': window.open(Object.keys(p.links)[0], '_blank', 'noopener'); break;

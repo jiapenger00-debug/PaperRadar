@@ -1,0 +1,26 @@
+.desk{width:min(1120px,96%);margin:24px auto 60px;overflow-wrap:anywhere}
+.bar,#savedRules{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.bar{margin-bottom:14px}
+.bar input[type=search],.bar .wide{flex:1;min-width:200px}
+.bar select{max-width:220px}
+.actions{border-top:1px solid var(--line);padding-top:16px}
+#count{margin-left:auto}
+.desk article,.box,#queue{padding:16px 20px;background:var(--surface);border:1px solid var(--line);border-radius:12px;margin-bottom:10px}
+.desk article{display:flex;align-items:flex-start;gap:12px}
+.desk article>div{flex:1;min-width:0}
+.desk article strong{font-size:16px}
+.desk article small{display:block;margin:4px 0 8px}
+.desk article .bar{margin:6px 0 0}
+.desk article button,#rules button{padding:2px 8px;font-size:13px}
+.desk details{margin-top:8px}
+#routes a{padding:6px 12px;color:var(--muted)}
+#routes a[aria-current],#savedRules button,.chip{background:var(--pale);color:var(--blue);border-radius:6px}
+#panel input:not([type=checkbox]),#panel select,#panel textarea{width:100%;min-width:0}
+#panel label{overflow-wrap:anywhere}
+.desk pre,#queue,dialog pre{white-space:pre-wrap;max-height:36vh;overflow:auto;overflow-wrap:anywhere}
+#panel #drop{padding:22px;border:2px dashed var(--line);border-radius:12px}
+.desk h2{margin:12px 0}
+.desk table{width:100%;table-layout:fixed;border-collapse:collapse}
+.desk td,.desk th{text-align:left;vertical-align:top;padding:8px;border-bottom:1px solid var(--line)}
+.desk [hidden]{display:none!important}
+@media(max-width:620px){.desk{margin:14px auto}.desk article{padding:12px 8px;gap:4px}.bar{gap:6px}#routes a{padding:4px 6px}.bar select{max-width:46%}}

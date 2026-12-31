@@ -49,3 +49,32 @@ class FilesTest(LibraryTest):
         with self.post(self.backup,{}) as r:
             self.assertEqual(len(ZipFile(BytesIO(r.data)).namelist()),3)
 
+
+    def upload(self,raw,**values):
+        return self.client.post('/api/desk/import',headers={'X-Radar':'1'},
+            data=dict(file=(BytesIO(raw),'example.pdf'),**values))
+
+    def test_lifecycle(self):
+        from pypdf import PdfWriter
+        f=BytesIO()
+        w=PdfWriter()
+        w.add_blank_page(100,100)
+        w.add_metadata({'/Title':'An example robot manipulation paper'})
+        w.write(f)
+        raw=f.getvalue()
+        self.assertEqual(self.upload(b'junk').status_code,400)
+        self.assertEqual(self.upload(raw,stage='preview').json['title'],'An example robot manipulation paper')
+        self.post('/api/desk/filing',dict(tree='topic/year',name='{title}'))
+        pid=self.upload(raw).json['id']
+        self.assertEqual(self.upload(raw).json['id'],pid)
+        self.assertEqual(len(list(db.PDF.rglob('*.pdf'))),1)
+        self.assertIn('example robot',db.paper(pid)['filename'])
+        self.post('/api/desk/assign',dict(ids=[pid],name='robot/lab'))
+        self.assertEqual(self.client.get('/api/desk?mode=download').json['total'],1)
+        self.assertEqual(self.post('/api/desk/rules',dict(name='lab',mode='download')).json[0]['name'],'lab')
+        self.post(f'/api/papers/{pid}/remove-file',{})
+        hid=self.client.get('/api/desk/history').json[0]['id']
+        self.assertFalse(db.paper(pid)['filename'])
+        self.assertEqual(self.post(f'/api/desk/history/{hid}',{}).status_code,200)
+        self.assertTrue(db.paper(pid)['filename'])
+        self.assertEqual(self.client.get('/desk').status_code,200)
