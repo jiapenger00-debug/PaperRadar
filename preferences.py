@@ -1,5 +1,6 @@
 """Non-secret first-run settings, connectivity checks and portable library snapshots."""
 from datetime import date
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -112,7 +113,7 @@ def backup():
                     conn.backup(snapshot)
                 names = set()
                 for table in ('papers','pdf_history'):
-                    for row in snapshot.execute(f"SELECT id,filename,pdf_dir FROM {table} WHERE filename!=''").fetchall():
+                    for row in snapshot.execute(f"SELECT id,filename,pdf_dir,digest FROM {table} WHERE filename!=''").fetchall():
                         file = db.pdf_path(row)
                         if not file.is_file() or file.suffix.lower()!='.pdf' or file.name!=row['filename']:
                             abort(409,'备份未完成，请重新连接或关联文件：'+file.name)
@@ -120,13 +121,23 @@ def backup():
                         while name.casefold() in names:
                             name = str(row['id'])+'-'+name
                         names.add(name.casefold())
-                        archive.write(file,'pdf/'+name)
+                        digest=sha256()
+                        with file.open('rb') as src, archive.open('pdf/'+name,'w',force_zip64=True) as dest:
+                            for chunk in iter(lambda:src.read(1024*1024),b''):
+                                digest.update(chunk)
+                                dest.write(chunk)
+                        if row['digest'] and row['digest']!=digest.hexdigest():
+                            abort(409,'备份未完成，原文内容已变化，请检查文件：'+file.name)
                         snapshot.execute(f"UPDATE {table} SET pdf_dir='',filename=? WHERE id=?",(name,row['id']))
                 snapshot.execute("DELETE FROM settings WHERE key IN ('proxy','pdf_dir')")
                 schedule = snapshot.execute("SELECT value FROM settings WHERE key='daily_reads'").fetchone()
                 if schedule:
                     snapshot.execute("UPDATE settings SET value=? WHERE key='daily_reads'",
                                      (json.dumps(dict(json.loads(schedule[0]),enabled=False)),))
+                for pid,note in snapshot.execute("SELECT id,note FROM papers WHERE note!=''"):
+                    for image in re.findall(fr'/api/papers/{pid}/images/([0-9a-f]{{64}}\.png)',note):
+                        if not (db.DATA/'images'/str(pid)/image).is_file():
+                            abort(409,f'备份未完成，第 {pid} 篇文献的笔记图片缺失')
                 snapshot.commit()
             finally:
                 snapshot.close()

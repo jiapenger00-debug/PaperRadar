@@ -450,7 +450,8 @@ function card(p) {
   const authors = p.authors ? names.slice(0, 3).join(', ') + (names.length > 3 ? ' et al.' : '') : p.orgs.join(' · ');
   const stamp = p.announcement ? '公告于 ' + p.date : p.date || '收录于 ' + p.added.slice(0, 10);
   const source = p.publication?.channel || (p.arxiv ? 'arXiv:' + p.arxiv : '查看原文');
-  const link = p.publication?.url || (p.arxiv ? 'https://arxiv.org/abs/' + p.arxiv : Object.keys(p.links)[0]);
+  const link = p.publication?.url || (p.arxiv ? 'https://arxiv.org/abs/' + p.arxiv :
+    p.local_import && p.filename ? '/reader/'+p.id : Object.keys(p.links)[0]);
   const topic = state.info.topics.indexOf(p.topics[0]);
   const kindIcon = {'模型': 'Boxes', '研究动态': 'Newspaper', '版本发布': 'Tag', '代码': 'FileText', '技术报告': 'FileText'};
   return `<article data-id="${p.id}" class="${p.arxiv ? '' : 'release'}">

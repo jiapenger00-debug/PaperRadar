@@ -119,7 +119,7 @@ def reveal(pid):
 @desk.get('/api/desk/history')
 def history():
     with db.database() as c:
-        return jsonify([dict(r) for r in c.execute("""SELECT h.id,h.version,h.trash,h.filename,
+        return jsonify([dict(r,offline=not db.pdf_path(r).is_file()) for r in c.execute("""SELECT h.id,h.paper,h.pdf_dir,h.version,h.trash,h.filename,
             json_extract(p.meta,'$.title') title FROM pdf_history h JOIN papers p ON p.id=h.paper
             ORDER BY h.id DESC""")])
 
@@ -343,3 +343,21 @@ def rules():
             rows.append(dict(name=name,**{k:str(data.get(k,''))[:200] for k in ('q','mode','folder')}))
         db.set_value('smart_rules',json.dumps(rows))
     return jsonify(rows)
+
+@desk.post('/api/desk/detach/<int:pid>')
+def detach(pid):
+    """Manually forget an unavailable path. Never unlink an external file."""
+    history=request.json.get('history')
+    with locks[pid%len(locks)], db.database() as c:
+        c.execute('BEGIN IMMEDIATE')
+        if history:
+            row=c.execute('SELECT * FROM pdf_history WHERE id=? AND paper=?',(history,pid)).fetchone()
+        else:
+            row=c.execute('SELECT * FROM papers WHERE id=?',(pid,)).fetchone()
+        if not row or not row['filename'] or db.pdf_path(row).is_file():
+            abort(409,'仅可解除离线文件的关联，请刷新')
+        if history:
+            c.execute('DELETE FROM pdf_history WHERE id=?',(history,))
+        else:
+            c.execute("UPDATE papers SET filename='',pdf_dir='',downloaded='',digest='',pdf_version=0 WHERE id=?",(pid,))
+    return jsonify(ok=True)

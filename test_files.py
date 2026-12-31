@@ -116,3 +116,18 @@ class FilesTest(LibraryTest):
         self.assertEqual(len(list(db.PDF.rglob('*.pdf'))),1)
         self.post('/api/desk/tracking',dict(id=self.pid))
         self.assertEqual(self.client.get('/api/desk?mode=follow').json['total'],1)
+
+    def test_detach_requires_offline_and_verify_backup_digest(self):
+        from test_figures import write_pdf
+        source=BytesIO()
+        write_pdf(source,['article content'])
+        pid=self.upload(source.getvalue()).json['id']
+        detach=f'/api/desk/detach/{pid}'
+        self.assertEqual(self.post(detach,{}).status_code,409)
+        path=db.pdf_path(db.paper(pid))
+        path.write_bytes(b'changed')
+        self.assertEqual(self.post(self.backup,{}).status_code,409)
+        with patch('library.db.pdf_path',return_value=db.PDF/'absent.pdf'):
+            self.assertEqual(self.post(detach,{}).status_code,200)
+        self.assertFalse(db.paper(pid)['filename'])
+        self.assertTrue(path.exists())

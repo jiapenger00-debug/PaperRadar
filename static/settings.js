@@ -275,6 +275,8 @@ function dataPanel() {
       const a=document.createElement('a');
       a.href=URL.createObjectURL(await res.blob());a.download='PaperRadar-'+daily.today+'.zip';a.click();
       setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+    } catch(err) {
+      $('#restoreResult').textContent=err.message;
     } finally {b.disabled=false;b.textContent='下载 ZIP 备份';}
   };
 }

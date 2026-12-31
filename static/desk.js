@@ -24,7 +24,7 @@ function counts(){
 async function loadDesk(reset=false){
   if(reset){start=0;chosen.clear()}
   const seq=++lastRequest, filters=options();
-  if(seq===1 && params.get('folder'))filters.folder=params.get('folder');
+  if(seq===1 && /^\d+$/.test(params.get('folder')))filters.folder=params.get('folder');
   const data=await api('desk?'+new URLSearchParams({...filters,start}));
   if(seq!==lastRequest)return;
   rows=data.items;
@@ -40,7 +40,7 @@ async function loadDesk(reset=false){
     ${p.filename?`<a href="/reader/${p.id}" target="_blank">阅读 PDF</a><button data-act="reveal">定位文件</button>
       ${p.update_pdf?`<button data-act="upgrade">${p.pdf_version?'v'+p.pdf_version:'版本未知'} → v${h(p.version)}</button>`:''}
 `:
-      p.offline?'<button data-act="link">重新关联</button>':p.arxiv||p.pdf?'<button data-act="download">下载 PDF</button>':''}
+      p.offline?'<button data-act="link">重新关联</button><button data-act="detach">解除离线关联</button>':p.arxiv||p.pdf?'<button data-act="download">下载 PDF</button>':''}
       <a href="/write/${p.id}" target="_blank">笔记</a>
       <button data-act="star">${p.saved?'★ 已收藏':'☆ 收藏'}</button>
       <button data-act="track">${data.follow.includes(p.id)?'已关注':'关注更新'}</button>
@@ -143,9 +143,14 @@ $('#config').onclick=async()=>{
 };
 $('#bin').onclick=async()=>{
   const files=await api('desk/history');
-  show('回收站与历史版本','<small>文件保留在原目录。切换后当前版本转入历史，高亮页码可能变化。</small>'+(files.map(f=>`<div>${f.trash?'回收站':'历史'} · ${h(f.filename)} <button data-restore="${f.id}">恢复</button></div>`).join('')||'暂无记录'));
+  show('回收站与历史版本','<small>文件保留在原目录。切换后当前版本转入历史，高亮页码可能变化。</small>'+(files.map(f=>`<div>${f.trash?'回收站':'历史'} · ${h(f.filename)} <button data-restore="${f.id}">${f.offline?"解除离线关联":"恢复"}</button></div>`).join('')||'暂无记录'));
   panel.querySelectorAll('[data-restore]').forEach(b=>b.onclick=async()=>{
-    await api('desk/history/'+b.dataset.restore,{});panel.close();await loadDesk();
+    const file=files.find(f=>f.id===Number(b.dataset.restore));
+    if(file.offline){
+      if(!confirm('将忘记这条离线历史记录，磁盘原件保持不变。继续？'))return;
+      await api('desk/detach/'+file.paper,{history:file.id});
+    }else await api('desk/history/'+file.id,{});
+    panel.close();await loadDesk();
   });
 };
 $('#list').onchange=e=>{
@@ -166,6 +171,9 @@ $('#list').onclick=async e=>{
   try{
     switch(b.dataset.act){
       case 'link':return bring(id);
+      case 'detach':
+        if(!confirm('仅忘记离线路径，笔记和原文件不变。磁盘恢复后需手动导入，是否继续？'))return;
+        await api('desk/detach/'+id,{});break;
       case 'download':case 'upgrade':await api(url+'/download',{upgrade:b.dataset.act==='upgrade'});break;
       case 'reveal':return await api('desk/reveal/'+id,{});
       case 'trash':if(!confirm('移入文库回收站？文件保留在磁盘。'))return;await api(url+'/remove-file',{});break;
@@ -214,7 +222,7 @@ $('#desk').hidden=tab!=='desk';
 if(tab==='desk'){
   $('#keyword').value=params.get('q')||'';
   if($('#keyword').value)$('#mode').value='all';
-  else if(params.get('mode'))$('#mode').value=params.get('mode');
+  else if([...$('#mode').options].some(o=>o.value===params.get('mode')))$('#mode').value=params.get('mode');
   loadDesk();rules();
 }
 
