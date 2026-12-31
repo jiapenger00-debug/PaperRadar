@@ -1,5 +1,7 @@
 """PaperRadar — a single-user localhost library, based on arxiv-sanity-lite."""
 import argparse
+import hashlib
+from pypdf import PdfReader
 from datetime import date, datetime, timedelta
 import json
 import socket
@@ -127,13 +129,6 @@ def paper_translation(pid):
 def state():
     sources = sync.sources()
     with db.database() as conn:
-        for row in conn.execute("SELECT id,filename,pdf_dir FROM papers WHERE filename!=''").fetchall():
-            if not db.pdf_path(row).is_file():
-                with download_locks[row['id'] % len(download_locks)]:
-                    if not db.pdf_path(row).is_file():
-                        conn.execute("UPDATE papers SET filename='',downloaded='' WHERE id=? AND filename=?",
-                                     (row['id'], row['filename']))
-                        conn.commit()
         folders = [dict(r) for r in conn.execute("""
             SELECT id,name,count(paper) AS count FROM folders
             LEFT JOIN membership ON folder=id GROUP BY id ORDER BY id
@@ -226,7 +221,7 @@ def search():
 
 
 def in_library(p):
-    return p['saved'] or p['read'] or p['note'] or p['filename'] or p['folders'] or p['highlights']
+    return p['saved'] or p['read'] or p['note'] or p['filename'] or p.get('offline') or p['folders'] or p['highlights']
 
 
 @app.route('/api/picks', methods=['GET', 'POST'])
@@ -255,7 +250,7 @@ def list_papers():
         'notes': lambda p: p['note'] or p['highlights'],
         'library': in_library,
         'saved': lambda p: p['saved'],
-        'downloads': lambda p: p['filename'],
+        'downloads': lambda p: p['filename'] or p.get('offline'),
         'read': lambda p: p['read'],
         'folder': lambda p: folder in p['folders'],
         'online': lambda p: p['id'] in ids,
@@ -416,26 +411,54 @@ def update_paper(pid):
 
 @app.post('/api/papers/<int:pid>/download')
 def download(pid):
-    return jsonify(filename=ensure_pdf(pid))
+    ensure_pdf(pid, request.json.get('upgrade') is True)
+    p = get_paper(pid)
+    return jsonify({k:p.get(k) for k in ('filename','file_path','pdf_version','update_pdf','offline')})
 
 
-def ensure_pdf(pid):
+def file_digest(src):
+    hasher = hashlib.sha256()
+    for block in iter(lambda: src.read(1024*1024), b''):
+        hasher.update(block)
+    return hasher.hexdigest()
+
+
+def archive_current(conn, pid, trash):
+    conn.execute("""INSERT INTO pdf_history(paper,filename,pdf_dir,version,downloaded,digest,trash)
+                    SELECT id,filename,pdf_dir,pdf_version,downloaded,digest,?
+                    FROM papers WHERE id=? AND filename!=''""", (trash,pid))
+
+
+def ensure_pdf(pid, upgrade=False):
     with download_locks[pid % len(download_locks)]:
         p = get_paper(pid)
-        if p['filename']:
+        if p.get('offline'):
+            abort(409, '文件暂时离线，请连接原磁盘或重新关联')
+        if p['filename'] and not (upgrade and p.get('update_pdf')):
             return p['filename']
         aid = p.get('arxiv')
+        version = int(p.get('version') or 0) if aid else 0
+        suffix = f'v{version}' if version else ''
         if not aid and not p.get('pdf'):
             abort(400, '此条目仅有外部链接')
-        filename = aid.replace('/', '_') + '.pdf' if aid else f"report-{pid}.pdf"
+        filename = aid.replace('/', '_') + suffix + '.pdf' if aid else f"report-{pid}.pdf"
         folder = db.download_folder()
         if not folder.is_dir():
             abort(400,'下载目录不可用，请在设置中心重新选择')
         path = folder / filename
-        if not path.exists():
+        if path.exists():
+            # A matching filename does not prove identity, even for a well-formed PDF.
+            try:
+                with path.open('rb') as existing:
+                    if existing.read(5) != b'%PDF-' or not len(PdfReader(existing).pages):
+                        raise ValueError
+            except Exception:
+                abort(409, '同名文件无效，已保留原文件，请更名或移走后重试')
+            abort(409, '已有同名文件，请从文库导入确认归属或更名后重试')
+        else:
             with db.open_atomic(path, 'w+b') as out:
                 if aid:
-                    with fetch('https://arxiv.org/pdf/' + aid, stream=True, timeout=(10, 60)) as response:
+                    with fetch('https://arxiv.org/pdf/' + aid + suffix, stream=True, timeout=(10, 60)) as response:
                         for block in response.iter_content(65536):
                             out.write(block)
                 elif p['pdf'] in benchmarks.REPORT_URLS:
@@ -450,10 +473,13 @@ def ensure_pdf(pid):
                 out.seek(max(0, size - 2048))
                 if b'%%EOF' not in out.read():
                     abort(502, 'PDF 下载不完整，请重试')
+        with path.open('rb') as src:
+            digest = file_digest(src)
         with db.database() as conn:
-            conn.execute('UPDATE papers SET filename=?,downloaded=?,pdf_dir=? WHERE id=?',
+            archive_current(conn, pid, False)
+            conn.execute('UPDATE papers SET filename=?,downloaded=?,pdf_dir=?,pdf_version=?,digest=? WHERE id=?',
                          (filename, datetime.now().isoformat(timespec='seconds'),
-                          str(folder) if folder!=db.PDF else '', pid))
+                          str(folder) if folder!=db.PDF else '', version, digest, pid))
     return filename
 
 

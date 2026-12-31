@@ -256,7 +256,7 @@ function dataPanel() {
     const b=e.currentTarget;b.disabled=true;b.textContent='正在打包…';
     try {
       const res=await fetch('/api/preferences/backup',{method:'POST',body:'{}',headers:{'X-Radar':'1','Content-Type':'application/json'}});
-      if(!res.ok)throw Error('备份失败，请检查磁盘可用空间');
+      if(!res.ok)throw Error((await res.json()).error || '备份失败，请检查磁盘可用空间');
       const a=document.createElement('a');
       a.href=URL.createObjectURL(await res.blob());a.download='PaperRadar-'+daily.today+'.zip';a.click();
       setTimeout(()=>URL.revokeObjectURL(a.href),60000);

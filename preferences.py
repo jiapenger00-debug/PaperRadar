@@ -110,11 +110,18 @@ def backup():
             try:
                 with db.database() as conn:
                     conn.backup(snapshot)
-                for row in snapshot.execute("SELECT filename,pdf_dir FROM papers WHERE filename!=''"):
-                    file = db.pdf_path(row)
-                    if file.is_file() and file.suffix.lower()=='.pdf' and file.name==row['filename']:
-                        archive.write(file,'pdf/'+file.name)
-                snapshot.execute("UPDATE papers SET pdf_dir=''")
+                names = set()
+                for table in ('papers','pdf_history'):
+                    for row in snapshot.execute(f"SELECT id,filename,pdf_dir FROM {table} WHERE filename!=''").fetchall():
+                        file = db.pdf_path(row)
+                        if not file.is_file() or file.suffix.lower()!='.pdf' or file.name!=row['filename']:
+                            abort(409,'备份未完成，请重新连接或关联文件：'+file.name)
+                        name = file.name
+                        while name.casefold() in names:
+                            name = str(row['id'])+'-'+name
+                        names.add(name.casefold())
+                        archive.write(file,'pdf/'+name)
+                        snapshot.execute(f"UPDATE {table} SET pdf_dir='',filename=? WHERE id=?",(name,row['id']))
                 snapshot.execute("DELETE FROM settings WHERE key IN ('proxy','pdf_dir')")
                 schedule = snapshot.execute("SELECT value FROM settings WHERE key='daily_reads'").fetchone()
                 if schedule:

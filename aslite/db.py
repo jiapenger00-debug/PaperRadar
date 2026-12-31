@@ -59,6 +59,10 @@ def init():
                 saved INTEGER DEFAULT 0, read INTEGER DEFAULT 0, note TEXT DEFAULT '',
                 downloaded TEXT DEFAULT '', filename TEXT DEFAULT ''
             );
+            CREATE TABLE IF NOT EXISTS pdf_history(
+                id INTEGER PRIMARY KEY, paper INTEGER REFERENCES papers ON DELETE CASCADE,
+                filename TEXT, pdf_dir TEXT, version INTEGER, downloaded TEXT, digest TEXT, trash INTEGER
+            );
             CREATE TABLE IF NOT EXISTS aliases(
                 key TEXT PRIMARY KEY, paper INTEGER REFERENCES papers ON DELETE CASCADE
             );
@@ -148,6 +152,12 @@ def init():
 
         if 'pdf_dir' not in {row[1] for row in db.execute('PRAGMA table_info(papers)')}:
             db.execute("ALTER TABLE papers ADD COLUMN pdf_dir TEXT DEFAULT ''")
+
+
+        columns = {r[1] for r in db.execute('PRAGMA table_info(papers)')}
+        for field, kind in (('pdf_version','INTEGER DEFAULT 0'), ('digest',"TEXT DEFAULT ''")):
+            if field not in columns:
+                db.execute(f'ALTER TABLE papers ADD COLUMN {field} {kind}')
 
 
 def download_folder():
@@ -249,8 +259,13 @@ def store(items, connection=None):
 def unpack(row):
     entry = dict(row)
     entry.update(json.loads(entry.pop('meta')))
-    if entry['filename'] and not pdf_path(entry).is_file():
-        entry.update(filename='', downloaded='')
+    if entry['filename']:
+        path = pdf_path(entry)
+        entry['file_path'] = str(path)
+        if not path.is_file():
+            entry.update(filename='', offline=True)
+        if entry.get('arxiv') and int(entry.get('version') or 0) > entry['pdf_version']:
+            entry['update_pdf'] = True
     return entry
 
 

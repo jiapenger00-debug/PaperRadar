@@ -346,6 +346,8 @@ function tags(p) {
   const folders = state.info.folders.filter(f => p.folders.includes(f.id));
   for (const f of folders) topics.push(`<span class="tag">${icons('Folder')}${h(f.name)}</span>`);
   if (p.read) topics.push(`<span class="tag">${icons('Check')}已读</span>`);
+  if(p.offline) topics.push('<span class="tag">PDF 离线</span>');
+  if(p.update_pdf && p.filename) topics.push('<span class="tag">检查新版 PDF</span>');
   if (p.filename && p.last_page) topics.push(`<span class="tag">${icons('BookOpen')}第 ${p.last_page} / ${p.page_count} 页</span>`);
   if (p.highlights) topics.push(`<span class="tag">${icons('NotebookPen')}${p.highlights} 条高亮</span>`);
   return topics.join('');
@@ -769,9 +771,15 @@ function updateDetailControls(p) {
       ${button('save', 'Bookmark', p.saved ? '取消收藏' : '收藏')}
       ${button('read', 'BookOpenCheck', p.read ? '标为未读' : '标为已读')}
       ${button('assign', 'FolderPlus', '分类')}`;
-  $('#detailPath').hidden = !p.filename;
+  $('#detailPath').hidden = !p.file_path;
   $('#exportNotes').hidden = !p.highlights && !p.note;
-  $('#detailPath').textContent = p.filename ? (p.pdf_dir || state.info.path) + '/' + p.filename : '';
+  $('#detailPath').textContent = (p.offline ? '暂时离线 · ' : '') + (p.file_path || '');
+  if(p.filename && p.update_pdf){
+    const upgrade=document.createElement('button');
+    upgrade.textContent=(p.pdf_version?'本地 v'+p.pdf_version:'本地版本未知')+' · 下载 v'+p.version+' 并保留旧版';
+    upgrade.onclick=()=>download(p,true).catch(e=>toast(e.message));
+    $('#detailPath').append(' ',upgrade);
+  }
 }
 
 function paperLinks(p) {
@@ -935,14 +943,14 @@ async function saveDetailNote(p) {
   }
 }
 
-async function download(p) {
+async function download(p,upgrade=false) {
   if (downloading.has(p.id)) return;
   downloading.add(p.id);
   renderCards();
   toast('正在下载 PDF…');
   try {
-    const data = await api('papers/' + p.id + '/download', {});
-    p.filename = data.filename;
+    const data = await api('papers/' + p.id + '/download', {upgrade});
+    Object.assign(p,data);
     toast('已下载到本地文库 · ' + p.filename);
     updateDetailControls(p);
   } finally {

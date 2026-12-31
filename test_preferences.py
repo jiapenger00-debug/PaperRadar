@@ -80,8 +80,10 @@ class PreferencesTest(WorkspaceTest):
             response=self.post('/api/feishu/test',dict(app='abc',secret='mock'))
             self.assertEqual(response.json,dict(ok=True,spaces=1))
             self.assertEqual(docs.created,0)
-        if vault.win32cred:
-            self.addCleanup(vault.write,'feishu','')
+        memory = {}
+        with patch.object(vault,'win32cred',True), patch.object(vault,'write',memory.__setitem__), \
+                patch.object(vault,'read',lambda k: memory.get(k,'')), patch.object(db,'ROOT',db.DATA), \
+                patch.dict('os.environ',{},clear=True):
             self.post('/api/feishu/config',dict(app='abc',secret='mock',remember=True))
             self.assertEqual(cloud.credentials(),('abc','mock'))
             self.assertTrue(self.client.get('/api/daily').json['managed'])
