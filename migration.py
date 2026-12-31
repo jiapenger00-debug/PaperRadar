@@ -103,4 +103,3 @@ def restore():
             return jsonify(folder=str(final),count=count,desktop=(final/'PaperRadar.exe').exists())
     except (BadZipFile,RuntimeError,KeyError,TypeError,sqlite3.Error,ValueError,OSError):
         abort(400,'恢复未完成，请检查备份完整性、版本及磁盘空间')
-

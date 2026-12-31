@@ -264,4 +264,3 @@ def topic_publish():
         doc,link=client.create(f'{date.today()} · {clean(name)}',cloud.destination(target))
         cloud.write_items(client,doc,0,items,0)
     return jsonify(url=link)
-

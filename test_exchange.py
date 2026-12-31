@@ -31,4 +31,3 @@ class ExchangeTest(WorkspaceTest):
             z=ZipFile(BytesIO(r.data))
             self.assertIn(b'memo',z.read(f'{self.pid}-Test/notes.md'))
             self.assertIn('references.bib',z.namelist())
-

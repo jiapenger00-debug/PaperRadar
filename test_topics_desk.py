@@ -36,4 +36,3 @@ class TopicTest(WorkspaceTest):
         events=self.client.get(url).json[str(pid)]['events']
         self.assertEqual(len(events),5)
         self.assertEqual(self.client.get(url).json[str(pid)]['events'],events)
-

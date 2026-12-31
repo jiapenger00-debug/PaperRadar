@@ -123,4 +123,3 @@ def knowledge():
         answer=study.ask(sources,sections,lambda raw:study.verify(raw,sources,sections),
                          query+'\n来源标题 '+json.dumps(titles,ensure_ascii=False))
     return jsonify(answer=answer,hits=hits,stamp=stamp,warnings=warnings,total=total)
-
