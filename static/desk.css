@@ -24,3 +24,11 @@
 .desk td,.desk th{text-align:left;vertical-align:top;padding:8px;border-bottom:1px solid var(--line)}
 .desk [hidden]{display:none!important}
 @media(max-width:620px){.desk{margin:14px auto}.desk article{padding:12px 8px;gap:4px}.bar{gap:6px}#routes a{padding:4px 6px}.bar select{max-width:46%}}
+
+.desk .rowMore{margin:0}
+.rowMore summary{cursor:pointer;white-space:nowrap;font-size:13px;color:var(--muted)}
+.rowMore[open]{flex-basis:100%}
+.rowMore button[data-act=trash]{color:#c44444}
+.desk .md a{white-space:normal}
+.desk #list small{overflow-wrap:anywhere}
+#rules:has(#savedRules:empty) button{border-style:dashed}

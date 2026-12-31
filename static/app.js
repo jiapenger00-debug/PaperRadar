@@ -156,7 +156,7 @@ function renderHeading() {
   document.title = title + ' · PaperRadar';
   $('#extra').innerHTML = folder ? iconButton('editFolder', 'Ellipsis', '管理分类') : '';
   if (['library','downloads','saved','folder'].includes(state.view)) {
-    $('#extra').insertAdjacentHTML('beforeend','<a class="outline" href="/desk" target="_blank" rel="noopener">文库工具</a>');
+    $('#extra').insertAdjacentHTML('beforeend','<a class="outline" href="/desk?mode='+({downloads:"download",saved:"saved"}[state.view]||"library")+'&folder='+(state.folder||"")+'" target="_blank" rel="noopener">文库工具</a>');
   }
   $('#scope').innerHTML = (state.scope === 'online' ? 'arXiv' : '本地') + icons('ChevronDown');
   $('#query').placeholder = state.scope === 'online' ? '输入英文关键词或 arXiv ID，回车联网检索' : '搜索标题、作者、关键词或 arXiv ID';

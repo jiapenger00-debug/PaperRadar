@@ -14,6 +14,7 @@ from pypdf import PdfReader
 
 from aslite import db
 from discovery import item, search_text
+from surveys import is_review
 
 
 desk = Blueprint('desk', __name__)
@@ -164,7 +165,8 @@ def inspect_pdf(src,filename):
     title=str(info.get('/Title') or '').strip()
     if not title or title.lower()=='untitled':
         title=next((s.strip() for s in text.splitlines()[:5] if len(s.strip())>15),Path(filename).stem)
-    return dict(title=title[:300],authors=str(info.get('/Author') or '')[:400],
+    match=re.search(r'(?is)\babstract\b[\s.:—–-]*(.{60,3500}?)(?=\n\s*(?:(?:1\.?|i\.?)\s+)?(?:introduction|keywords|index terms)\b)',text)
+    return dict(summary=' '.join(match[1].split()) if match else '',title=title[:300],authors=str(info.get('/Author') or '')[:400],
                 arxiv=aid[1] if aid else '',version=int(aid[2] or 0) if aid else 0,
                 doi=doi[0].rstrip('.,)') if doi else '',digest=digest)
 
@@ -175,6 +177,15 @@ def ingest(src,info,link):
     if (aid and not re.fullmatch(r'\d{4}\.\d{4,5}',aid)) or (doi and not DOI.fullmatch(doi)):
         abort(400,'请核对 arXiv 编号或 DOI')
     with db.database() as c:
+        # Hash pre-upgrade PDFs once, on demand, to catch duplicates without slowing startup.
+        for row in c.execute("SELECT id,filename,pdf_dir FROM papers WHERE filename!='' AND digest=''").fetchall():
+            try:
+                with db.pdf_path(row).open('rb') as f:
+                    fingerprint=file_digest(f)
+            except OSError:
+                continue
+            c.execute("UPDATE papers SET digest=? WHERE id=? AND filename=? AND digest=''",
+                      (fingerprint,row['id'],row['filename']))
         match=c.execute('SELECT id FROM papers WHERE digest=?',(digest,)).fetchone()
         key='arxiv:'+aid if aid else 'doi:'+doi.lower() if doi else ''
         known=c.execute('SELECT paper FROM aliases WHERE key=?',(key,)).fetchone()
@@ -188,9 +199,11 @@ def ingest(src,info,link):
     if not pid:
         url='https://arxiv.org/abs/'+aid if aid else 'https://doi.org/'+doi if doi else '/desk#'+digest
         pid,=db.store([item(info['title'],url,'','论文',authors=info['authors'],arxiv=aid,
-                            version=info['version'],doi=doi,local_import=True)])
+                            version=info['version'],doi=doi,summary=info['summary'],local_import=True)])
     with locks[pid%len(locks)]:
         p=db.paper(pid)
+        if link and ((aid and p.get('arxiv') and aid!=p['arxiv']) or (doi and p.get('doi') and doi.lower()!=p['doi'].lower())):
+            abort(409,'原文编号与所选文献不符')
         if match and match[0]!=pid or known and known[0]!=pid:
             abort(409,'文件对应另一篇文献，请核对编号')
         if p['filename']:
@@ -256,12 +269,16 @@ def enrich(pid):
 
 def filters():
     with db.database() as c:
-        return dict(folders=[dict(r) for r in c.execute('SELECT * FROM folders ORDER BY name')],
+        return dict(follow={int(i) for i in json.loads(db.setting('paper_watches','{}'))},folders=[dict(r) for r in c.execute('SELECT * FROM folders ORDER BY name')],
                     picked={int(r[0]) for r in c.execute("SELECT sample FROM interest_signals WHERE kind='search_paper'") if r[0].isdigit()},
                     cloud={r[0] for r in c.execute('SELECT paper FROM cloud_docs')})
 
 
 def matches(p,mode,ctx):
+    if mode=='reviews':
+        return is_review(p) and (date.today()-timedelta(days=90)).isoformat()<=p['date']<=date.today().isoformat()
+    if mode=='follow':
+        return p['id'] in ctx['follow']
     return {'all':True,'saved':p['saved'],'picked':p['id'] in ctx['picked'],
             'reading':p['last_page'] and not p['read'],'notes':p['note'] or p['highlights'],
             'pending':p['note'] and p['id'] not in ctx['cloud'],'updates':p.get('update_pdf'),
@@ -295,7 +312,7 @@ def listing():
     rows=sorted(find(request.args,ctx),key=lambda p:(p['downloaded'],p['date']),reverse=True)
     start=max(0,request.args.get('start',0,type=int))
     keys='id title date filename file_path offline update_pdf pdf_version version arxiv pdf topics folders authors saved'.split()
-    return jsonify(folders=ctx['folders'],total=len(rows),items=[{k:p.get(k) for k in keys} for p in rows[start:start+50]])
+    return jsonify(follow=list(ctx['follow']),folders=ctx['folders'],total=len(rows),items=[{k:p.get(k) for k in keys} for p in rows[start:start+50]])
 
 
 @desk.post('/api/desk/assign')

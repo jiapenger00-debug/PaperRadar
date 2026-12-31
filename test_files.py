@@ -102,3 +102,17 @@ class FilesTest(LibraryTest):
             z.writestr('../danger','bad')
         self.assertEqual(restore(corrupt.getvalue()).status_code,400)
         self.assertEqual(restore(b'bad').status_code,400)
+
+    def test_import_abstract_and_legacy_dedup(self):
+        from test_figures import write_pdf
+        f=BytesIO()
+        write_pdf(f,['Paper heading and model\nAbstract\nA new method for robot control with reliable manipulator actions under noise.\n1 Introduction'])
+        raw=f.getvalue()
+        self.assertIn('robot control',self.upload(raw,stage='preview').json['summary'])
+        (db.PDF/'before.pdf').write_bytes(raw)
+        with db.database() as c:
+            c.execute("UPDATE papers SET filename='before.pdf' WHERE id=?",(self.pid,))
+        self.assertEqual(self.upload(raw).json['id'],self.pid)
+        self.assertEqual(len(list(db.PDF.rglob('*.pdf'))),1)
+        self.post('/api/desk/tracking',dict(id=self.pid))
+        self.assertEqual(self.client.get('/api/desk?mode=follow').json['total'],1)

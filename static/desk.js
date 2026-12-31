@@ -24,6 +24,7 @@ function counts(){
 async function loadDesk(reset=false){
   if(reset){start=0;chosen.clear()}
   const seq=++lastRequest, filters=options();
+  if(seq===1 && params.get('folder'))filters.folder=params.get('folder');
   const data=await api('desk?'+new URLSearchParams({...filters,start}));
   if(seq!==lastRequest)return;
   rows=data.items;
@@ -38,11 +39,15 @@ async function loadDesk(reset=false){
     <div class="bar">
     ${p.filename?`<a href="/reader/${p.id}" target="_blank">阅读 PDF</a><button data-act="reveal">定位文件</button>
       ${p.update_pdf?`<button data-act="upgrade">${p.pdf_version?'v'+p.pdf_version:'版本未知'} → v${h(p.version)}</button>`:''}
-      <button data-act="trash">移入回收站</button>`:
+`:
       p.offline?'<button data-act="link">重新关联</button>':p.arxiv||p.pdf?'<button data-act="download">下载 PDF</button>':''}
       <a href="/write/${p.id}" target="_blank">笔记</a>
       <button data-act="star">${p.saved?'★ 已收藏':'☆ 收藏'}</button>
-      <button data-act="track">关注更新</button><button data-act="enrich">联网补全书目</button><button data-act="summary">AI 一句话</button>
+      <button data-act="track">${data.follow.includes(p.id)?'已关注':'关注更新'}</button>
+      <details class="rowMore"><summary>更多操作</summary><div class="bar">
+        <button data-act="enrich">联网补全书目</button><button data-act="summary">AI 一句话</button>
+        ${p.filename?'<button data-act="trash">移入回收站</button>':''}
+      </div></details>
     </div><p></p></div></article>`).join('')||'<div class="box">没有匹配的论文。试试「全部检索结果」，或导入本机 PDF。</div>';
   $('#more').innerHTML=`<button id="prev" ${!start?'disabled':''}>上一页</button>第 ${1+start/50} 页<button id="next" ${start+50>=data.total?'disabled':''}>下一页</button>`;
   $('#prev').onclick=()=>{start-=50;loadDesk()};
@@ -138,7 +143,7 @@ $('#config').onclick=async()=>{
 };
 $('#bin').onclick=async()=>{
   const files=await api('desk/history');
-  show('回收站与历史版本','<small>文件保留在原目录。切换后当前版本转入历史，高亮页码可能变化。</small>'+files.map(f=>`<div>${f.trash?'回收站':'历史'} · ${h(f.filename)} <button data-restore="${f.id}">恢复</button></div>`).join('')||'暂无记录');
+  show('回收站与历史版本','<small>文件保留在原目录。切换后当前版本转入历史，高亮页码可能变化。</small>'+(files.map(f=>`<div>${f.trash?'回收站':'历史'} · ${h(f.filename)} <button data-restore="${f.id}">恢复</button></div>`).join('')||'暂无记录'));
   panel.querySelectorAll('[data-restore]').forEach(b=>b.onclick=async()=>{
     await api('desk/history/'+b.dataset.restore,{});panel.close();await loadDesk();
   });
@@ -147,6 +152,11 @@ $('#list').onchange=e=>{
   const id=Number(e.target.closest('article').dataset.id);
   e.target.checked?chosen.add(id):chosen.delete(id);counts();
 };
+$('#list').addEventListener('click',e=>{
+  const el=e.target.closest('a[href^="/reader/"],[data-act="star"],[data-act="download"]');
+  if(el && $('#keyword').value.trim() && el.textContent!=='★ 已收藏')
+    api('interests',{action:'search_paper',pid:Number(el.closest('article').dataset.id)}).catch(()=>{});
+});
 $('#list').onclick=async e=>{
   const b=e.target.closest('button');
   if(!b)return;
@@ -164,7 +174,9 @@ $('#list').onclick=async e=>{
         const r=await api('paper-summaries',{ids:[id]});
         article.querySelector('p').textContent=r.items[id]||(r.configured?'请先补全摘要或稍后重试':'请先配置模型');return;
       }
-      case 'track':await api('desk/tracking',{id});notice('已关注，可在「关注更新」查看');return;
+      case 'track':
+        if(b.textContent==='已关注'){location.href='/desk?tab=tracking';return}
+        await api('desk/tracking',{id});b.textContent='已关注';notice('已关注，可在「关注更新」查看');return;
       case 'enrich':if(!confirm('使用文献编号或标题查询 arXiv / OpenAlex，仅补全唯一匹配结果？'))return;await api('desk/enrich/'+id,{});break;
     }
     await loadDesk();
@@ -202,10 +214,15 @@ $('#desk').hidden=tab!=='desk';
 if(tab==='desk'){
   $('#keyword').value=params.get('q')||'';
   if($('#keyword').value)$('#mode').value='all';
+  else if(params.get('mode'))$('#mode').value=params.get('mode');
   loadDesk();rules();
 }
 
 
+$('#evidence').addEventListener('click',e=>{
+  const hit=e.target.closest('a[href^="/reader/"]');
+  if(hit)api('interests',{action:'search_paper',pid:Number(hit.pathname.split('/')[2])}).catch(()=>{});
+});
 function cite(s){
   return typeof s.page==='number'?`<a href="/reader/${s.id}#page=${s.page}" target="_blank">第 ${s.page} 页 ↗</a>`:`<a href="/write/${s.id}" target="_blank">笔记 ↗</a>`;
 }

@@ -57,6 +57,7 @@ def run(tmp):
         assert 'Robot motion' in download.value.path().read_text('utf8')
         page.click('#dismiss')
         page.click('[data-act=track]')
+        page.click('.rowMore summary')
         page.click('[data-act=trash]')
         expect(page.locator('#list article')).to_have_count(0)
         page.click('#bin')
